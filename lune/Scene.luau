@@ -307,6 +307,24 @@ function Scene.build(game, options)
 			table.insert(scene.terrain, { k = "block", cf = cf12(region.CFrame), s = v3(region.Size), m = material })
 		end
 	end
+	local terrainInst = ws:FindFirstChildOfClass("Terrain")
+	if terrainInst then
+		scene.water = {
+			color = rgb(get(terrainInst, "WaterColor", roblox.Color3.fromRGB(12, 84, 92))),
+			transparency = round(get(terrainInst, "WaterTransparency", 0.3), 3),
+			reflectance = round(get(terrainInst, "WaterReflectance", 1), 3),
+		}
+	end
+	-- Characters, so a view can stand where the player stands.
+	scene.avatars = {}
+	for _, m in ws:GetChildren() do
+		if m:IsA("Model") and m:FindFirstChildOfClass("Humanoid") then
+			local root = m:FindFirstChild("HumanoidRootPart") or m:FindFirstChild("Head")
+			if root and root:IsA("BasePart") then
+				table.insert(scene.avatars, { name = m.Name, cf = cf12(root.CFrame) })
+			end
+		end
+	end
 	scene.terrainColors = {}
 	for name, color in options.terrainColors or {} do
 		scene.terrainColors[name] = rgb(color)

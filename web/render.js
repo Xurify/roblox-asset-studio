@@ -1,0 +1,692 @@
+// Draws a placeview scene (from lune/export) with three.js, tuned toward how Roblox Studio shows it.
+// Used two ways: headless (bin/placeview.mjs calls window.placeview.shot) and as an interactive page.
+import * as THREE from "three";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { MATERIALS, TERRAIN_COLORS, textures } from "./materials.js";
+
+const FACE_NORMAL = {
+	Front: [0, 0, -1],
+	Back: [0, 0, 1],
+	Top: [0, 1, 0],
+	Bottom: [0, -1, 0],
+	Right: [1, 0, 0],
+	Left: [-1, 0, 0],
+};
+
+function matrixOf(cf) {
+	const m = new THREE.Matrix4();
+	// Roblox CFrame components: x y z, then the rotation matrix row by row.
+	m.set(cf[3], cf[4], cf[5], cf[0], cf[6], cf[7], cf[8], cf[1], cf[9], cf[10], cf[11], cf[2], 0, 0, 0, 1);
+	return m;
+}
+
+function srgb(c, mul = 1) {
+	return new THREE.Color().setRGB(c[0] * mul, c[1] * mul, c[2] * mul, THREE.SRGBColorSpace);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Geometry for each Roblox shape, with UVs in studs so material detail keeps its real size.
+
+function boxGeometry(sx, sy, sz, tile) {
+	const g = new THREE.BoxGeometry(sx, sy, sz);
+	const uv = g.attributes.uv;
+	// Faces in order +x, -x, +y, -y, +z, -z; four corners each.
+	const dims = [
+		[sz, sy],
+		[sz, sy],
+		[sx, sz],
+		[sx, sz],
+		[sx, sy],
+		[sx, sy],
+	];
+	for (let f = 0; f < 6; f++)
+		for (let k = 0; k < 4; k++) {
+			const i = f * 4 + k;
+			uv.setXY(i, (uv.getX(i) * dims[f][0]) / tile, (uv.getY(i) * dims[f][1]) / tile);
+		}
+	return g;
+}
+
+function wedgeGeometry(sx, sy, sz) {
+	// Bottom face and back (+Z) face are full; the slope falls from the top back edge to the bottom front edge.
+	const x = sx / 2,
+		y = sy / 2,
+		z = sz / 2;
+	const v = [
+		[-x, -y, -z],
+		[x, -y, -z],
+		[x, -y, z],
+		[-x, -y, z],
+		[-x, y, z],
+		[x, y, z],
+	];
+	const tris = [
+		[0, 1, 2],
+		[0, 2, 3], // bottom
+		[3, 2, 5],
+		[3, 5, 4], // back
+		[0, 4, 5],
+		[0, 5, 1], // slope
+		[0, 3, 4], // left
+		[1, 5, 2], // right
+	];
+	return triangles(v, tris);
+}
+
+function cornerWedgeGeometry(sx, sy, sz) {
+	const x = sx / 2,
+		y = sy / 2,
+		z = sz / 2;
+	const v = [
+		[-x, -y, -z],
+		[x, -y, -z],
+		[x, -y, z],
+		[-x, -y, z],
+		[x, y, -z],
+	];
+	const tris = [
+		[0, 2, 1],
+		[0, 3, 2],
+		[1, 2, 4],
+		[0, 1, 4],
+		[2, 3, 4],
+		[3, 0, 4],
+	];
+	return triangles(v, tris);
+}
+
+function triangles(v, tris) {
+	const pos = [];
+	for (const t of tris) for (const i of t) pos.push(...v[i]);
+	const g = new THREE.BufferGeometry();
+	g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+	g.computeVertexNormals();
+	// Flat shading: each triangle has its own corners, so computed normals are already per face.
+	const uv = [];
+	for (let i = 0; i < pos.length / 3; i++) uv.push(pos[i * 3] / 4 + pos[i * 3 + 2] / 4, pos[i * 3 + 1] / 4);
+	g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+	return g;
+}
+
+function sphereGeometry(d, tile) {
+	const g = new THREE.SphereGeometry(d / 2, 32, 20);
+	scaleUV(g, (Math.PI * d) / tile, (Math.PI * d) / 2 / tile);
+	return g;
+}
+
+function cylinderGeometry(len, d, tile, alongX) {
+	const g = new THREE.CylinderGeometry(d / 2, d / 2, len, 32, 1);
+	scaleUV(g, (Math.PI * d) / tile, len / tile);
+	if (alongX) g.rotateZ(-Math.PI / 2);
+	return g;
+}
+
+function scaleUV(g, su, sv) {
+	const uv = g.attributes.uv;
+	for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
+}
+
+function meshGeometry(mesh, size) {
+	const g = new THREE.BufferGeometry();
+	const ms = mesh.size;
+	const k = [size[0] / (ms[0] || 1), size[1] / (ms[1] || 1), size[2] / (ms[2] || 1)];
+	const p = new Float32Array(mesh.p.length);
+	for (let i = 0; i < mesh.p.length; i += 3) {
+		p[i] = mesh.p[i] * k[0];
+		p[i + 1] = mesh.p[i + 1] * k[1];
+		p[i + 2] = mesh.p[i + 2] * k[2];
+	}
+	g.setAttribute("position", new THREE.BufferAttribute(p, 3));
+	if (mesh.c) {
+		const c = new Float32Array(mesh.c.length);
+		const tmp = new THREE.Color();
+		for (let i = 0; i < mesh.c.length; i += 3) {
+			tmp.setRGB(mesh.c[i], mesh.c[i + 1], mesh.c[i + 2], THREE.SRGBColorSpace);
+			c[i] = tmp.r;
+			c[i + 1] = tmp.g;
+			c[i + 2] = tmp.b;
+		}
+		g.setAttribute("color", new THREE.BufferAttribute(c, 3));
+	}
+	let good = false;
+	if (mesh.n) {
+		const n = new Float32Array(mesh.n);
+		for (let i = 0; i < n.length; i += 3) if (n[i] || n[i + 1] || n[i + 2]) good = true;
+		if (good) {
+			// Non-uniform scale bends normals: scale by the inverse and renormalise.
+			for (let i = 0; i < n.length; i += 3) {
+				const x = n[i] / k[0],
+					y = n[i + 1] / k[1],
+					z = n[i + 2] / k[2];
+				const l = Math.hypot(x, y, z) || 1;
+				n[i] = x / l;
+				n[i + 1] = y / l;
+				n[i + 2] = z / l;
+			}
+			g.setAttribute("normal", new THREE.BufferAttribute(n, 3));
+		}
+	}
+	if (!good) g.computeVertexNormals();
+	return g;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Materials
+
+const materialCache = new Map();
+
+function materialFor(part, opts = {}) {
+	const name = MATERIALS[part.m] ? part.m : "Plastic";
+	const def = MATERIALS[name];
+	const t = part.t || 0;
+	const key = [name, part.c.join(","), t, part.r || 0, opts.vertexColors ? 1 : 0].join("|");
+	if (materialCache.has(key)) return materialCache.get(key);
+	let mat;
+	if (def.neon) {
+		// Neon is unlit and glows; values above 1 feed the bloom pass.
+		mat = new THREE.MeshBasicMaterial({ color: srgb(part.c, 1), toneMapped: false });
+		mat.color.multiplyScalar(1.6);
+	} else {
+		const tex = textures(name);
+		mat = new THREE.MeshStandardMaterial({
+			color: srgb(part.c),
+			roughness: def.r,
+			metalness: def.m,
+			map: opts.vertexColors ? null : tex.map,
+			bumpMap: opts.vertexColors ? null : tex.bump,
+			bumpScale: tex.bump ? 0.8 : 0,
+			vertexColors: !!opts.vertexColors,
+		});
+		if (part.r) {
+			mat.metalness = Math.max(mat.metalness, part.r * 0.6);
+			mat.roughness = Math.min(mat.roughness, 1 - part.r * 0.8);
+			mat.envMapIntensity = 1 + part.r * 2;
+		}
+		if (def.glass) {
+			mat.roughness = 0.04;
+			mat.envMapIntensity = 1.6;
+		}
+		if (def.force) {
+			mat.emissive = srgb(part.c);
+			mat.emissiveIntensity = 0.8;
+			mat.blending = THREE.AdditiveBlending;
+		}
+	}
+	const opacity = def.glass ? Math.min(1 - t, 0.55) : 1 - t;
+	if (opacity < 0.999 || def.force) {
+		mat.transparent = true;
+		mat.opacity = def.force ? 0.4 : opacity;
+		mat.depthWrite = false;
+	}
+	materialCache.set(key, mat);
+	return mat;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Scene
+
+function sunDirection(clock, latitude) {
+	// Equinox sun for an observer at `latitude`: x east, y up, z south (Roblox's -Z faces north).
+	const h = ((clock - 12) / 24) * Math.PI * 2;
+	const phi = (latitude * Math.PI) / 180;
+	const east = -Math.sin(h);
+	const up = Math.cos(phi) * Math.cos(h);
+	const north = -Math.sin(phi) * Math.cos(h);
+	return new THREE.Vector3(east, up, -north).normalize();
+}
+
+const colorCorrectionShader = {
+	uniforms: {
+		tDiffuse: { value: null },
+		brightness: { value: 0 },
+		contrast: { value: 0 },
+		saturation: { value: 0 },
+		tint: { value: new THREE.Color(1, 1, 1) },
+	},
+	vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+	fragmentShader: `uniform sampler2D tDiffuse; uniform float brightness, contrast, saturation; uniform vec3 tint; varying vec2 vUv;
+	void main(){ vec4 c = texture2D(tDiffuse, vUv); vec3 col = c.rgb + brightness;
+	col = (col - 0.5) * (1.0 + contrast) + 0.5; float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+	col = mix(vec3(l), col, 1.0 + saturation); col *= tint; gl_FragColor = vec4(clamp(col, 0.0, 1.0), c.a); }`,
+};
+
+// Roblox's default sky reads as a soft blue gradient; Atmosphere pulls the horizon toward its colour.
+function makeSky(sunDir, atm, night) {
+	let zenith = new THREE.Color(0.16, 0.42, 0.88);
+	let horizon = new THREE.Color(0.72, 0.84, 0.95);
+	if (atm) {
+		const c = srgb(atm.color);
+		horizon.lerp(c, 0.3 + atm.haze * 0.15);
+		zenith.lerp(srgb(atm.decay), 0.15 * atm.density);
+	}
+	const low = 1 - Math.min(1, Math.max(0, sunDir.y) / 0.3);
+	horizon.lerp(new THREE.Color(1, 0.66, 0.42), low * 0.6);
+	if (night) {
+		zenith = new THREE.Color(0.01, 0.015, 0.04);
+		horizon = new THREE.Color(0.05, 0.07, 0.12);
+	}
+	const mat = new THREE.ShaderMaterial({
+		side: THREE.BackSide,
+		depthWrite: false,
+		fog: false,
+		uniforms: {
+			zenith: { value: zenith },
+			horizon: { value: horizon },
+			ground: { value: horizon.clone().multiplyScalar(0.85) },
+			sunDir: { value: sunDir.clone() },
+			sunGlow: { value: night ? 0 : 1 },
+		},
+		vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
+		fragmentShader: `uniform vec3 zenith, horizon, ground, sunDir; uniform float sunGlow; varying vec3 vDir;
+		void main(){ float y = vDir.y; vec3 col = y > 0.0 ? mix(horizon, zenith, pow(clamp(y, 0.0, 1.0), 0.55)) : mix(horizon, ground, clamp(-y * 4.0, 0.0, 1.0));
+		float s = max(dot(normalize(vDir), normalize(sunDir)), 0.0);
+		col += sunGlow * (vec3(1.0, 0.95, 0.85) * pow(s, 900.0) * 6.0 + vec3(1.0, 0.9, 0.75) * pow(s, 12.0) * 0.25);
+		gl_FragColor = vec4(col, 1.0);
+		#include <tonemapping_fragment>
+		#include <colorspace_fragment>
+		}`,
+	});
+	const mesh = new THREE.Mesh(new THREE.SphereGeometry(10000, 48, 24), mat);
+	mesh.frustumCulled = false;
+	return mesh;
+}
+
+export class Viewer {
+	constructor(canvas, width, height) {
+		this.width = width;
+		this.height = height;
+		this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+		this.renderer.setPixelRatio(1);
+		this.renderer.setSize(width, height, false);
+		this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+		this.renderer.toneMappingExposure = 1;
+		this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+		this.renderer.shadowMap.enabled = true;
+		this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+		this.camera = new THREE.PerspectiveCamera(70, width / height, 0.3, 30000);
+		this.scene = new THREE.Scene();
+		this.stats = {};
+	}
+
+	load(data) {
+		// Lune writes an empty Lua table as {}, so every list may arrive as an object.
+		const list = (x) => (Array.isArray(x) ? x : Object.values(x || {}));
+		for (const k of ["parts", "meshes", "lights", "terrain", "texts", "spawns", "avatars"]) data[k] = list(data[k]);
+		this.data = data;
+		const scene = this.scene;
+		const L = data.lighting || {};
+		const parts = new THREE.Group();
+		scene.add(parts);
+		const geoCache = new Map();
+		let drawn = 0;
+		for (const part of data.parts) {
+			const def = MATERIALS[part.m] || MATERIALS.Plastic;
+			if (def.hidden) continue;
+			const tile = def.tile || 8;
+			const [sx, sy, sz] = part.s;
+			let geo;
+			let vertexColors = false;
+			if (part.k === "mesh" && data.meshes[part.mesh]) {
+				const mesh = data.meshes[part.mesh];
+				const key = `m${part.mesh}|${sx}|${sy}|${sz}`;
+				geo = geoCache.get(key);
+				if (!geo) geoCache.set(key, (geo = meshGeometry(mesh, part.s)));
+				vertexColors = !!mesh.c;
+			} else {
+				const key = `${part.k}|${sx}|${sy}|${sz}|${tile}`;
+				geo = geoCache.get(key);
+				if (!geo) {
+					if (part.k === "ball") geo = sphereGeometry(Math.min(sx, sy, sz), tile);
+					else if (part.k === "cylinder") geo = cylinderGeometry(sx, Math.min(sy, sz), tile, true);
+					else if (part.k === "wedge") geo = wedgeGeometry(sx, sy, sz);
+					else if (part.k === "cornerwedge") geo = cornerWedgeGeometry(sx, sy, sz);
+					else geo = boxGeometry(sx, sy, sz, tile);
+					geoCache.set(key, geo);
+				}
+			}
+			const mesh = new THREE.Mesh(geo, materialFor(part, { vertexColors }));
+			mesh.matrixAutoUpdate = false;
+			mesh.matrix.copy(matrixOf(part.cf));
+			mesh.matrixWorldNeedsUpdate = true;
+			mesh.castShadow = part.sh !== false && !def.neon && (part.t || 0) < 0.5;
+			mesh.receiveShadow = !def.neon;
+			mesh.userData.part = part;
+			parts.add(mesh);
+			drawn++;
+		}
+		this.parts = parts;
+
+		// Terrain fills
+		const tcol = data.terrainColors || {};
+		for (const t of data.terrain || []) {
+			const m = t.m;
+			const color = tcol[m] || TERRAIN_COLORS[m] || [0.42, 0.5, 0.25];
+			const def = MATERIALS[m] || MATERIALS.Grass;
+			const water = data.water || { color: [0.047, 0.329, 0.361], transparency: 0.3 };
+			const part = { m, c: color, t: 0 };
+			const [sx, sy, sz] = t.s;
+			let geo;
+			if (t.k === "ball") geo = sphereGeometry(sx, def.tile || 8);
+			else if (t.k === "ycylinder") geo = cylinderGeometry(sy, sx, def.tile || 8, false);
+			else if (t.k === "wedge") geo = wedgeGeometry(sx, sy, sz);
+			else geo = boxGeometry(sx, sy, sz, def.tile || 8);
+			// Water: a clear tinted surface with a little sky in it, as Roblox draws terrain water from above.
+			const mat = def.water
+				? new THREE.MeshStandardMaterial({
+						color: srgb(water.color),
+						roughness: 0.12,
+						metalness: 0,
+						envMapIntensity: 0.25 + (water.reflectance ?? 1) * 0.35,
+						transparent: true,
+						opacity: 1 - water.transparency * 0.55,
+						depthWrite: false,
+					})
+				: materialFor(part);
+			const mesh = new THREE.Mesh(geo, mat);
+			mesh.matrixAutoUpdate = false;
+			mesh.matrix.copy(matrixOf(t.cf));
+			mesh.receiveShadow = true;
+			mesh.castShadow = !def.water;
+			parts.add(mesh);
+		}
+
+		// Text on SurfaceGuis, drawn onto the face it sits on
+		for (const t of data.texts || []) {
+			const part = data.parts[t.part];
+			if (!part) continue;
+			const n = FACE_NORMAL[t.face] || FACE_NORMAL.Front;
+			const [sx, sy, sz] = part.s;
+			let w, h;
+			if (n[0]) [w, h] = [sz, sy];
+			else if (n[1]) [w, h] = [sx, sz];
+			else [w, h] = [sx, sy];
+			const canvas = document.createElement("canvas");
+			const px = 64;
+			canvas.width = Math.max(64, Math.min(2048, Math.round(w * px)));
+			canvas.height = Math.max(32, Math.min(2048, Math.round(h * px)));
+			const ctx = canvas.getContext("2d");
+			const c = t.c.map((x) => Math.round(x * 255));
+			ctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${1 - (t.t || 0)})`;
+			let size = canvas.height * 0.6;
+			ctx.font = `bold ${size}px sans-serif`;
+			while (ctx.measureText(t.text).width > canvas.width * 0.92 && size > 8) {
+				size *= 0.9;
+				ctx.font = `bold ${size}px sans-serif`;
+			}
+			ctx.textAlign = "center";
+			ctx.textBaseline = "middle";
+			ctx.fillText(t.text, canvas.width / 2, canvas.height / 2);
+			const tex = new THREE.CanvasTexture(canvas);
+			tex.colorSpace = THREE.SRGBColorSpace;
+			const plane = new THREE.Mesh(
+				new THREE.PlaneGeometry(w, h),
+				new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })
+			);
+			const normal = new THREE.Vector3(...n);
+			const half = new THREE.Vector3(sx / 2, sy / 2, sz / 2);
+			plane.position.copy(normal.clone().multiply(half).addScaledVector(normal, 0.02));
+			plane.lookAt(plane.position.clone().add(normal));
+			const holder = new THREE.Group();
+			holder.matrixAutoUpdate = false;
+			holder.matrix.copy(matrixOf(part.cf));
+			holder.add(plane);
+			parts.add(holder);
+		}
+
+		// Sky and sun
+		const clock = L.clock ?? 14;
+		const sunDir = sunDirection(clock, L.latitude ?? 41.733);
+		this.sunDir = sunDir;
+		const atm = data.atmosphere;
+		const night = sunDir.y < -0.05;
+		const sky = makeSky(sunDir, atm, night);
+		scene.add(sky);
+		this.sky = sky;
+		const pmrem = new THREE.PMREMGenerator(this.renderer);
+		const skyScene = new THREE.Scene();
+		skyScene.add(makeSky(sunDir, atm, night));
+		scene.environment = pmrem.fromScene(skyScene, 0.04).texture;
+		scene.environmentIntensity = night ? 0.1 : 0.45 + (L.diffuse || 0) * 0.5;
+
+		const brightness = L.brightness ?? 2;
+		const sunColor = new THREE.Color(1, 0.96, 0.9);
+		if (sunDir.y < 0.25) sunColor.lerp(new THREE.Color(1, 0.62, 0.36), 1 - Math.max(0, sunDir.y) / 0.25);
+		const sun = new THREE.DirectionalLight(sunColor, night ? 0.2 : 0.6 + brightness * 0.55);
+		const lightDir = night ? sunDir.clone().negate() : sunDir;
+		if (night) sun.color.set(0x8ea6d8);
+		sun.castShadow = L.shadows !== false;
+		sun.shadow.mapSize.set(4096, 4096);
+		sun.shadow.bias = -0.0004;
+		sun.shadow.normalBias = 0.04;
+		sun.shadow.radius = 2 + (L.softness ?? 0.2) * 6;
+		scene.add(sun);
+		scene.add(sun.target);
+		this.sun = sun;
+		this.lightDir = lightDir;
+
+		const outdoor = srgb(L.outdoor || [0.5, 0.5, 0.5]);
+		const ambient = srgb(L.ambient || [0.27, 0.27, 0.27]);
+		const hemi = new THREE.HemisphereLight(outdoor, ambient, night ? 0.3 : 0.75);
+		scene.add(hemi);
+		scene.add(new THREE.AmbientLight(ambient, 0.25));
+
+		// Fog: Atmosphere wins over the old FogEnd.
+		if (atm) {
+			const col = srgb(atm.color);
+			col.lerp(srgb(atm.decay), 0.25);
+			scene.fog = new THREE.FogExp2(col, atm.density * 0.0016 * (1 + atm.haze * 0.25));
+		} else if (L.fogEnd && L.fogEnd < 100000) {
+			scene.fog = new THREE.Fog(srgb(L.fogColor || [0.75, 0.75, 0.75]), L.fogStart || 0, L.fogEnd);
+		}
+
+		// Lights inside parts
+		this.lights = [];
+		for (const l of data.lights || []) {
+			const color = srgb(l.c);
+			const m = matrixOf(l.cf);
+			const pos = new THREE.Vector3().setFromMatrixPosition(m);
+			const intensity = l.b * 12;
+			let light;
+			if (l.k === "point") {
+				light = new THREE.PointLight(color, intensity, l.r * 1.1, 1.2);
+				light.position.copy(pos);
+			} else {
+				const n = new THREE.Vector3(...(FACE_NORMAL[l.f] || FACE_NORMAL.Front)).applyMatrix4(
+					new THREE.Matrix4().extractRotation(m)
+				);
+				const angle = l.k === "spot" ? (l.a * Math.PI) / 180 / 2 : Math.min(Math.PI / 2.2, (l.a * Math.PI) / 180 / 2);
+				light = new THREE.SpotLight(color, intensity * 1.5, l.r * 1.1, Math.max(0.05, angle), 0.5, 1.2);
+				light.position.copy(pos);
+				light.target.position.copy(pos.clone().add(n));
+				scene.add(light.target);
+			}
+			light.userData.wantsShadow = !!l.s;
+			light.visible = false;
+			scene.add(light);
+			this.lights.push(light);
+		}
+
+		// Post: bloom for neon and BloomEffect, then colour correction.
+		const composer = new EffectComposer(this.renderer);
+		composer.setSize(this.width, this.height);
+		composer.addPass(new RenderPass(scene, this.camera));
+		const fx = data.effects || {};
+		const bloom = new UnrealBloomPass(
+			new THREE.Vector2(this.width, this.height),
+			fx.bloom ? 0.15 + fx.bloom.intensity * 0.35 : 0.35,
+			fx.bloom ? Math.min(0.8, fx.bloom.size / 50) : 0.4,
+			fx.bloom ? Math.max(1.1, fx.bloom.threshold) : 1.3
+		);
+		composer.addPass(bloom);
+		composer.addPass(new OutputPass());
+		if (fx.color) {
+			const cc = new ShaderPass(colorCorrectionShader);
+			cc.uniforms.brightness.value = fx.color.brightness;
+			cc.uniforms.contrast.value = fx.color.contrast;
+			cc.uniforms.saturation.value = fx.color.saturation;
+			cc.uniforms.tint.value = srgb(fx.color.tint);
+			composer.addPass(cc);
+		}
+		this.composer = composer;
+		this.renderer.toneMappingExposure = Math.pow(2, L.exposure || 0);
+		this.stats = { drawn, lights: this.lights.length };
+		this.bounds = this.computeBounds();
+		return this.stats;
+	}
+
+	// Where the interesting stuff is: ignores baseplates and far-out parts.
+	computeBounds() {
+		const xs = [],
+			ys = [],
+			zs = [];
+		for (const p of this.data.parts) {
+			if (Math.max(...p.s) > 600) continue;
+			xs.push(p.cf[0]);
+			ys.push(p.cf[1]);
+			zs.push(p.cf[2]);
+		}
+		if (!xs.length) for (const p of this.data.parts) xs.push(p.cf[0]), ys.push(p.cf[1]), zs.push(p.cf[2]);
+		if (!xs.length) return { min: new THREE.Vector3(-50, 0, -50), max: new THREE.Vector3(50, 20, 50) };
+		const q = (a, f) => {
+			const s = [...a].sort((x, y) => x - y);
+			return s[Math.min(s.length - 1, Math.max(0, Math.floor(f * (s.length - 1))))];
+		};
+		return {
+			min: new THREE.Vector3(q(xs, 0.03), q(ys, 0.02), q(zs, 0.03)),
+			max: new THREE.Vector3(q(xs, 0.97), q(ys, 0.98), q(zs, 0.97)),
+		};
+	}
+
+	// Named views: game (the camera after the run), overview, top, eye (from the first spawn).
+	views() {
+		const out = [];
+		const d = this.data;
+		if (d.camera) {
+			const m = d.camera.cf;
+			out.push({
+				name: "game",
+				pos: [m[0], m[1], m[2]],
+				look: [m[0] - m[5], m[1] - m[8], m[2] - m[11]],
+				fov: d.camera.fov,
+			});
+		}
+		const b = this.bounds;
+		const c = b.min.clone().add(b.max).multiplyScalar(0.5);
+		const size = b.max.clone().sub(b.min);
+		const r = Math.max(20, Math.max(size.x, size.z) / 2, size.y);
+		const dir = new THREE.Vector3(1, 0.75, 1.15).normalize();
+		const eye = c.clone().addScaledVector(dir, r * 1.9);
+		out.push({ name: "overview", pos: eye.toArray(), look: c.toArray(), fov: 50 });
+		out.push({ name: "top", top: true, center: c.toArray(), half: Math.max(size.x, size.z) / 2 + 10 });
+		// Roblox's default third-person camera: behind and above the character, looking at its head.
+		const avatar = d.avatars && d.avatars[0];
+		const at = (avatar && avatar.cf) || (d.spawns && d.spawns[0]);
+		if (at) {
+			const fx = -at[5],
+				fz = -at[11];
+			const head = [at[0], at[1] + 1.5, at[2]];
+			out.push({
+				name: "player",
+				pos: [head[0] - fx * 12, head[1] + 3.5, head[2] - fz * 12],
+				look: [head[0] + fx * 4, head[1], head[2] + fz * 4],
+				fov: 70,
+			});
+		}
+		return out;
+	}
+
+	shot(view) {
+		let cam = this.camera;
+		let focus, reach;
+		if (view.top) {
+			const h = view.half;
+			const aspect = this.width / this.height;
+			cam = new THREE.OrthographicCamera(-h * aspect, h * aspect, h, -h, 1, 20000);
+			cam.position.set(view.center[0], view.center[1] + 3000, view.center[2]);
+			cam.up.set(0, 0, -1);
+			cam.lookAt(view.center[0], view.center[1], view.center[2]);
+			focus = new THREE.Vector3(...view.center);
+			reach = h * 1.5;
+		} else {
+			cam.fov = view.fov || 70;
+			cam.aspect = this.width / this.height;
+			cam.position.set(...view.pos);
+			cam.up.set(0, 1, 0);
+			cam.lookAt(...view.look);
+			cam.updateProjectionMatrix();
+			const look = new THREE.Vector3(...view.look).sub(cam.position).normalize();
+			const dist = Math.max(30, new THREE.Vector3(...view.look).distanceTo(cam.position));
+			focus = cam.position.clone().addScaledVector(look, Math.min(dist, 200) * 0.6);
+			reach = Math.min(400, Math.max(60, dist * 1.2));
+		}
+		// Overviews are seen from far further away than a player ever is: thin the fog for them.
+		const fog = this.scene.fog;
+		if (fog && fog.isFogExp2) {
+			this.fogDensity ??= fog.density;
+			fog.density = view.top ? 0 : view.name === "overview" ? this.fogDensity * 0.35 : this.fogDensity;
+		}
+		// Fit the sun's shadow box around what this view looks at.
+		const sun = this.sun;
+		sun.position.copy(focus).addScaledVector(this.lightDir, 2000);
+		sun.target.position.copy(focus);
+		Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 5000 });
+		sun.shadow.camera.updateProjectionMatrix();
+		// The nearest few part lights get to shine (and up to four cast shadows).
+		const sorted = this.lights
+			.map((l) => [l, l.position.distanceToSquared(focus)])
+			.sort((a, b) => a[1] - b[1]);
+		let shadows = 0;
+		sorted.forEach(([l], i) => {
+			l.visible = i < 24;
+			l.castShadow = l.visible && l.userData.wantsShadow && shadows++ < 4;
+		});
+		const pass = this.composer.passes[0];
+		pass.camera = cam;
+		this.composer.render();
+		return this.renderer.domElement;
+	}
+}
+
+// Headless entry points used by bin/placeview.mjs
+window.placeview = {
+	async load(data, width, height) {
+		const canvas = document.getElementById("view");
+		canvas.width = width;
+		canvas.height = height;
+		const viewer = new Viewer(canvas, width, height);
+		window.viewer = viewer;
+		const stats = viewer.load(data);
+		return { stats, views: viewer.views() };
+	},
+	shot(view, type = "image/jpeg", quality = 0.9) {
+		const canvas = window.viewer.shot(view);
+		return canvas.toDataURL(type, quality);
+	},
+	sheet(urls, cols, width) {
+		return new Promise((resolve) => {
+			const imgs = urls.map((u) => {
+				const i = new Image();
+				i.src = u;
+				return i;
+			});
+			let left = imgs.length;
+			const done = () => {
+				const w = width / cols;
+				const h = (w * imgs[0].height) / imgs[0].width;
+				const rows = Math.ceil(imgs.length / cols);
+				const c = document.createElement("canvas");
+				c.width = width;
+				c.height = h * rows;
+				const x = c.getContext("2d");
+				imgs.forEach((im, k) => x.drawImage(im, (k % cols) * w, Math.floor(k / cols) * h, w, h));
+				resolve(c.toDataURL("image/jpeg", 0.85));
+			};
+			imgs.forEach((i) => (i.onload = () => --left === 0 && done()));
+		});
+	},
+};
+window.placeviewReady = true;

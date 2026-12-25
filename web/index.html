@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>placeview</title>
+		<style>
+			html,
+			body {
+				margin: 0;
+				height: 100%;
+				background: #111;
+				color: #eee;
+				font: 14px system-ui, sans-serif;
+			}
+			canvas {
+				display: block;
+			}
+			#bar {
+				position: fixed;
+				left: 12px;
+				top: 12px;
+				display: flex;
+				gap: 6px;
+				flex-wrap: wrap;
+			}
+			#bar button {
+				min-height: 36px;
+				padding: 0 14px;
+				border: 0;
+				border-radius: 8px;
+				background: rgba(20, 22, 28, 0.78);
+				color: #fff;
+				font: inherit;
+				cursor: pointer;
+			}
+			#bar button:hover {
+				background: rgba(50, 54, 66, 0.9);
+			}
+			#info {
+				position: fixed;
+				left: 12px;
+				bottom: 10px;
+				opacity: 0.75;
+				font-size: 12px;
+			}
+		</style>
+		<script type="importmap">
+			{ "imports": { "three": "THREE_URL/build/three.module.js", "three/addons/": "THREE_URL/examples/jsm/" } }
+		</script>
+	</head>
+	<body>
+		<canvas id="view"></canvas>
+		<div id="bar" hidden></div>
+		<div id="info" hidden></div>
+		<script type="module" src="RENDER_URL"></script>
+		<!-- Interactive mode: a scene embedded as JSON opens with orbit controls. -->
+		<script type="module">
+			const embedded = document.getElementById("scene");
+			if (embedded) {
+				const [{ OrbitControls }] = await Promise.all([
+					import("three/addons/controls/OrbitControls.js"),
+					new Promise((r) => (window.placeviewReady ? r() : addEventListener("load", r))),
+				]);
+				const data = JSON.parse(embedded.textContent);
+				const w = innerWidth,
+					h = innerHeight;
+				const { views } = await window.placeview.load(data, w, h);
+				const viewer = window.viewer;
+				const controls = new OrbitControls(viewer.camera, document.getElementById("view"));
+				const go = (v) => {
+					if (v.top) {
+						viewer.camera.position.set(v.center[0], v.center[1] + v.half * 2.2, v.center[2] + 0.01);
+						controls.target.set(...v.center);
+					} else {
+						viewer.camera.position.set(...v.pos);
+						controls.target.set(...v.look);
+						viewer.camera.fov = v.fov || 70;
+						viewer.camera.updateProjectionMatrix();
+					}
+					controls.update();
+				};
+				const bar = document.getElementById("bar");
+				bar.hidden = false;
+				for (const v of views) {
+					const b = document.createElement("button");
+					b.textContent = v.name;
+					b.onclick = () => go(v);
+					bar.append(b);
+				}
+				const info = document.getElementById("info");
+				info.hidden = false;
+				info.textContent = `${data.source || "scene"} · ${data.stats.parts} parts · ${data.meshes.length} meshes · drag to orbit, scroll to zoom`;
+				go(views.find((v) => v.name === "overview") || views[0]);
+				const frame = () => {
+					viewer.sun.position.copy(controls.target).addScaledVector(viewer.lightDir, 2000);
+					viewer.sun.target.position.copy(controls.target);
+					viewer.composer.passes[0].camera = viewer.camera;
+					viewer.composer.render();
+					requestAnimationFrame(frame);
+				};
+				addEventListener("resize", () => location.reload());
+				frame();
+			}
+		</script>
+	</body>
+</html>
