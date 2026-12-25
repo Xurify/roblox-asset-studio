@@ -130,6 +130,29 @@ function scaleUV(g, su, sv) {
 	for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
 }
 
+// Mesh arrays live in the scene's .bin file (see lune/export.luau); this reads them back.
+function unpackMesh(mesh, bin) {
+	if (mesh.p || !bin) return mesh;
+	const n = mesh.count;
+	let at = mesh.offset;
+	mesh.p = new Float32Array(bin.slice(at, at + n * 12));
+	at += n * 12;
+	if (mesh.hasN) {
+		const raw = new Int8Array(bin, at, n * 4);
+		mesh.n = new Float32Array(n * 3);
+		for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) mesh.n[i * 3 + k] = raw[i * 4 + k] / 127;
+		at += n * 4;
+	}
+	if (mesh.hasC) {
+		const raw = new Uint8Array(bin, at, n * 4);
+		mesh.c = new Float32Array(n * 3);
+		for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) mesh.c[i * 3 + k] = raw[i * 4 + k] / 255;
+		at += n * 4;
+	}
+	if (mesh.hasUV) mesh.uv = new Float32Array(bin.slice(at, at + n * 8));
+	return mesh;
+}
+
 function meshGeometry(mesh, size) {
 	const g = new THREE.BufferGeometry();
 	const ms = mesh.size;
@@ -141,6 +164,7 @@ function meshGeometry(mesh, size) {
 		p[i + 2] = mesh.p[i + 2] * k[2];
 	}
 	g.setAttribute("position", new THREE.BufferAttribute(p, 3));
+	if (mesh.uv) g.setAttribute("uv", new THREE.BufferAttribute(mesh.uv, 2));
 	if (mesh.c) {
 		const c = new Float32Array(mesh.c.length);
 		const tmp = new THREE.Color();
@@ -183,7 +207,7 @@ function materialFor(part, opts = {}) {
 	const name = MATERIALS[part.m] ? part.m : "Plastic";
 	const def = MATERIALS[name];
 	const t = part.t || 0;
-	const key = [name, part.c.join(","), t, part.r || 0, opts.vertexColors ? 1 : 0].join("|");
+	const key = [name, part.c.join(","), t, part.r || 0, opts.vertexColors ? 1 : 0, opts.map ? opts.map.id : ""].join("|");
 	if (materialCache.has(key)) return materialCache.get(key);
 	let mat;
 	if (def.neon) {
@@ -201,6 +225,12 @@ function materialFor(part, opts = {}) {
 			bumpScale: tex.bump ? 0.8 : 0,
 			vertexColors: !!opts.vertexColors,
 		});
+		if (opts.map) {
+			// A painted texture replaces the part colour, as it does on a MeshPart in Roblox.
+			mat.map = opts.map;
+			mat.bumpMap = null;
+			mat.color.set(1, 1, 1);
+		}
 		if (part.r) {
 			mat.metalness = Math.max(mat.metalness, part.r * 0.6);
 			mat.roughness = Math.min(mat.roughness, 1 - part.r * 0.8);
@@ -253,6 +283,97 @@ const colorCorrectionShader = {
 	col = (col - 0.5) * (1.0 + contrast) + 0.5; float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
 	col = mix(vec3(l), col, 1.0 + saturation); col *= tint; gl_FragColor = vec4(clamp(col, 0.0, 1.0), c.a); }`,
 };
+
+// Painted images from the play run, as textures. Rows run top to bottom like Roblox's, and so do UVs.
+function makeTextures(images, bin) {
+	return images.map((img) => {
+		const data = bin ? new Uint8Array(bin, img.offset, img.w * img.h * 4) : new Uint8Array(4);
+		const tex = new THREE.DataTexture(data, bin ? img.w : 1, bin ? img.h : 1, THREE.RGBAFormat);
+		tex.colorSpace = THREE.SRGBColorSpace;
+		tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+		tex.magFilter = THREE.LinearFilter;
+		tex.minFilter = THREE.LinearMipmapLinearFilter;
+		tex.generateMipmaps = true;
+		tex.anisotropy = 8;
+		tex.needsUpdate = true;
+		return tex;
+	});
+}
+
+// A skybox from six painted faces. right, up, forward as seen from inside the box, in Roblox axes.
+const SKY_FACES = {
+	ft: [[1, 0, 0], [0, 1, 0], [0, 0, -1]],
+	bk: [[-1, 0, 0], [0, 1, 0], [0, 0, 1]],
+	lf: [[0, 0, 1], [0, 1, 0], [1, 0, 0]],
+	rt: [[0, 0, -1], [0, 1, 0], [-1, 0, 0]],
+	up: [[0, 0, -1], [1, 0, 0], [0, 1, 0]],
+	dn: [[0, 0, -1], [-1, 0, 0], [0, -1, 0]],
+};
+
+function makeSkybox(faces, textures, distance) {
+	const group = new THREE.Group();
+	for (const [key, [r, u, f]] of Object.entries(SKY_FACES)) {
+		const tex = textures[faces[key]];
+		if (!tex) continue;
+		const mat = new THREE.MeshBasicMaterial({ map: tex, depthWrite: false, fog: false, toneMapped: false });
+		// overlap a little so no seams show between faces
+		const plane = new THREE.Mesh(new THREE.PlaneGeometry(distance * 2.004, distance * 2.004), mat);
+		const right = new THREE.Vector3(...r);
+		const up = new THREE.Vector3(...u);
+		const fwd = new THREE.Vector3(...f);
+		plane.matrixAutoUpdate = false;
+		plane.matrix.makeBasis(right, up, fwd.clone().negate()).setPosition(fwd.multiplyScalar(distance));
+		plane.frustumCulled = false;
+		plane.renderOrder = -10;
+		group.add(plane);
+	}
+	return group;
+}
+
+// Decal and Texture faces: local normal, plane rotation, which part sizes span the face.
+const DECAL_FACES = {
+	Front: { n: [0, 0, -1], rot: [0, Math.PI, 0], w: 0, h: 1, d: 2 },
+	Back: { n: [0, 0, 1], rot: [0, 0, 0], w: 0, h: 1, d: 2 },
+	Right: { n: [1, 0, 0], rot: [0, Math.PI / 2, 0], w: 2, h: 1, d: 0 },
+	Left: { n: [-1, 0, 0], rot: [0, -Math.PI / 2, 0], w: 2, h: 1, d: 0 },
+	Top: { n: [0, 1, 0], rot: [-Math.PI / 2, 0, 0], w: 0, h: 2, d: 1 },
+	Bottom: { n: [0, -1, 0], rot: [Math.PI / 2, 0, 0], w: 0, h: 2, d: 1 },
+};
+
+function decalMeshes(part, textures) {
+	const out = [];
+	for (const d of part.decals || []) {
+		const face = DECAL_FACES[d.face] || DECAL_FACES.Front;
+		let tex = textures[d.tex];
+		if (!tex) continue;
+		const w = part.s[face.w];
+		const h = part.s[face.h];
+		if (d.su) {
+			tex = tex.clone();
+			tex.repeat.set(w / d.su, h / d.sv);
+			tex.offset.set((d.ou || 0) / d.su, (d.ov || 0) / d.sv);
+			tex.needsUpdate = true;
+		}
+		const mat = new THREE.MeshStandardMaterial({
+			map: tex,
+			color: srgb(d.c || [1, 1, 1]),
+			roughness: 0.85,
+			transparent: true,
+			opacity: 1 - (d.t || 0),
+			depthWrite: false,
+			polygonOffset: true,
+			polygonOffsetFactor: -2,
+			polygonOffsetUnits: -2,
+		});
+		const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+		plane.rotation.set(...face.rot);
+		const off = part.s[face.d] / 2 + 0.01;
+		plane.position.set(face.n[0] * off, face.n[1] * off, face.n[2] * off);
+		plane.receiveShadow = true;
+		out.push(plane);
+	}
+	return out;
+}
 
 // Roblox's default sky reads as a soft blue gradient; Atmosphere pulls the horizon toward its colour.
 function makeSky(sunDir, atm, night) {
@@ -312,10 +433,12 @@ export class Viewer {
 		this.stats = {};
 	}
 
-	load(data) {
+	load(data, bin) {
 		// Lune writes an empty Lua table as {}, so every list may arrive as an object.
 		const list = (x) => (Array.isArray(x) ? x : Object.values(x || {}));
-		for (const k of ["parts", "meshes", "lights", "terrain", "texts", "spawns", "avatars"]) data[k] = list(data[k]);
+		for (const k of ["parts", "meshes", "lights", "terrain", "texts", "spawns", "avatars", "images"])
+			data[k] = list(data[k]);
+		this.textures = makeTextures(data.images, bin);
 		this.data = data;
 		const scene = this.scene;
 		const L = data.lighting || {};
@@ -330,12 +453,14 @@ export class Viewer {
 			const [sx, sy, sz] = part.s;
 			let geo;
 			let vertexColors = false;
+			let map = null;
 			if (part.k === "mesh" && data.meshes[part.mesh]) {
-				const mesh = data.meshes[part.mesh];
+				const mesh = unpackMesh(data.meshes[part.mesh], bin);
 				const key = `m${part.mesh}|${sx}|${sy}|${sz}`;
 				geo = geoCache.get(key);
 				if (!geo) geoCache.set(key, (geo = meshGeometry(mesh, part.s)));
 				vertexColors = !!mesh.c;
+				if (part.tex != null && mesh.uv) map = this.textures[part.tex];
 			} else {
 				const key = `${part.k}|${sx}|${sy}|${sz}|${tile}`;
 				geo = geoCache.get(key);
@@ -348,7 +473,8 @@ export class Viewer {
 					geoCache.set(key, geo);
 				}
 			}
-			const mesh = new THREE.Mesh(geo, materialFor(part, { vertexColors }));
+			const mesh = new THREE.Mesh(geo, materialFor(part, { vertexColors, map }));
+			if (part.decals) for (const plane of decalMeshes(part, this.textures)) mesh.add(plane);
 			mesh.matrixAutoUpdate = false;
 			mesh.matrix.copy(matrixOf(part.cf));
 			mesh.matrixWorldNeedsUpdate = true;
@@ -443,12 +569,20 @@ export class Viewer {
 		this.sunDir = sunDir;
 		const atm = data.atmosphere;
 		const night = sunDir.y < -0.05;
-		const sky = makeSky(sunDir, atm, night);
-		scene.add(sky);
-		this.sky = sky;
+		const faces = data.sky && data.sky.faces;
 		const pmrem = new THREE.PMREMGenerator(this.renderer);
 		const skyScene = new THREE.Scene();
-		skyScene.add(makeSky(sunDir, atm, night));
+		if (faces) {
+			// a painted skybox: drawn around the camera, and it lights the scene too
+			this.skybox = makeSkybox(faces, this.textures, 9000);
+			scene.add(this.skybox);
+			skyScene.add(makeSkybox(faces, this.textures, 50));
+		} else {
+			const sky = makeSky(sunDir, atm, night);
+			scene.add(sky);
+			this.sky = sky;
+			skyScene.add(makeSky(sunDir, atm, night));
+		}
 		scene.environment = pmrem.fromScene(skyScene, 0.04).texture;
 		scene.environmentIntensity = night ? 0.1 : 0.45 + (L.diffuse || 0) * 0.5;
 
@@ -644,6 +778,7 @@ export class Viewer {
 			l.visible = i < 24;
 			l.castShadow = l.visible && l.userData.wantsShadow && shadows++ < 4;
 		});
+		if (this.skybox) this.skybox.position.copy(cam.position);
 		const pass = this.composer.passes[0];
 		pass.camera = cam;
 		this.composer.render();
@@ -653,13 +788,14 @@ export class Viewer {
 
 // Headless entry points used by bin/placeview.mjs
 window.placeview = {
-	async load(data, width, height) {
+	async load(data, width, height, binUrl) {
 		const canvas = document.getElementById("view");
 		canvas.width = width;
 		canvas.height = height;
 		const viewer = new Viewer(canvas, width, height);
 		window.viewer = viewer;
-		const stats = viewer.load(data);
+		const bin = binUrl ? await (await fetch(binUrl)).arrayBuffer() : null;
+		const stats = viewer.load(data, bin);
 		return { stats, views: viewer.views() };
 	},
 	shot(view, type = "image/jpeg", quality = 0.9) {

@@ -65,7 +65,7 @@
 				const data = JSON.parse(embedded.textContent);
 				const w = innerWidth,
 					h = innerHeight;
-				const { views } = await window.placeview.load(data, w, h);
+				const { views } = await window.placeview.load(data, w, h, window.PLACEVIEW_BIN || null);
 				const viewer = window.viewer;
 				const controls = new OrbitControls(viewer.camera, document.getElementById("view"));
 				const go = (v) => {
@@ -95,6 +95,7 @@
 				const frame = () => {
 					viewer.sun.position.copy(controls.target).addScaledVector(viewer.lightDir, 2000);
 					viewer.sun.target.position.copy(controls.target);
+					if (viewer.skybox) viewer.skybox.position.copy(viewer.camera.position);
 					viewer.composer.passes[0].camera = viewer.camera;
 					viewer.composer.render();
 					requestAnimationFrame(frame);

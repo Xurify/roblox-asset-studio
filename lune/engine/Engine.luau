@@ -101,6 +101,16 @@ local function fireTags(inst, added: boolean)
 end
 
 local function onSetParent(inst, newParent)
+	if E.destroyed[inst] and newParent ~= nil then
+		error(
+			string.format(
+				"The Parent property of %s is locked, current parent: NULL, new parent %s",
+				inst.Name,
+				newParent.Name
+			),
+			0
+		)
+	end
 	local old = inst.Parent
 	local wasIn = old ~= nil and inGame(old)
 	inst.Parent = newParent
@@ -175,6 +185,8 @@ end
 -- the rest exist so `:Connect` works and simply never fire.
 local EVENTS = {
 	"Changed",
+	"Pressed",
+	"Released",
 	"ChildAdded",
 	"ChildRemoved",
 	"DescendantAdded",
@@ -294,7 +306,7 @@ local function installEvents()
 	for _, name in EVENTS do
 		Proxy.prop("Instance", name, function(self)
 			return signalOf(self, name)
-		end)
+		end, nil, true)
 	end
 	for _, name in CALLBACKS do
 		Proxy.prop("Instance", name, function(self)
@@ -324,23 +336,31 @@ local function installEvents()
 			end
 		end
 	end)
-	Proxy.method("Instance", "Destroy", function(self)
-		local s = heard(self, "Destroying")
+	-- Roblox keeps a destroyed instance readable and writable and only locks its Parent;
+	-- Lune's own Destroy makes every later access fail, so it is not used.
+	local function destroy(inst)
+		local s = heard(inst, "Destroying")
 		if s then
 			s:Fire()
 		end
-		if self.Parent then
-			onSetParent(self, nil)
+		if inst.Parent then
+			onSetParent(inst, nil)
 		end
-		self:Destroy()
-	end)
+		E.destroyed[inst] = true
+		E.signals[inst] = nil
+		for _, d in inst:GetDescendants() do
+			E.destroyed[d] = true
+			E.signals[d] = nil
+		end
+	end
+	E.destroy = destroy
+	Proxy.method("Instance", "Destroy", destroy)
 	Proxy.method("Instance", "Remove", function(self)
 		onSetParent(self, nil)
 	end)
 	Proxy.method("Instance", "ClearAllChildren", function(self)
 		for _, c in self:GetChildren() do
-			onSetParent(c, nil)
-			c:Destroy()
+			destroy(c)
 		end
 	end)
 	Proxy.hooks.setParent = onSetParent
@@ -662,6 +682,20 @@ local function installInstanceShims()
 	do
 		impl("BasePart", name, function() end)
 	end
+	impl("BasePart", "GetVelocityAtPosition", function()
+		return Vector3.zero
+	end)
+	-- Effects that only matter on screen in motion.
+	impl("ParticleEmitter", "Emit", function() end)
+	impl("ParticleEmitter", "Clear", function() end)
+	impl("Trail", "Clear", function() end)
+	impl("Beam", "SetTextureOffset", function() end)
+	impl("Explosion", "Hit", function() end)
+	impl("Tool", "Activate", function() end)
+	impl("Tool", "Deactivate", function() end)
+	impl("ClickDetector", "GetMouseIcon", function()
+		return ""
+	end)
 	impl("BasePart", "CanSetNetworkOwnership", function()
 		return true
 	end)
@@ -680,7 +714,7 @@ local function installInstanceShims()
 	impl("BasePart", "GetRootPart", function(self)
 		return self
 	end)
-	impl("BasePart", "GetClosestPointOnSurface", function(self, v)
+	impl("BasePart", "GetClosestPointOnSurface", function(_, v)
 		return v
 	end)
 	impl("BasePart", "SubtractAsync", function(self)
@@ -723,6 +757,38 @@ local function installInstanceShims()
 	end)
 	prop("Attachment", "WorldPosition", function(self)
 		return Proxy.get(self, "WorldCFrame").Position
+	end, function(self, v)
+		local world = Proxy.get(self, "WorldCFrame")
+		Proxy.set(self, "WorldCFrame", world - world.Position + v)
+	end)
+	prop("Attachment", "WorldOrientation", function(self)
+		local x, y, z = Proxy.get(self, "WorldCFrame"):ToOrientation()
+		return Vector3.new(math.deg(x), math.deg(y), math.deg(z))
+	end)
+	prop("Attachment", "WorldAxis", function(self)
+		return Proxy.get(self, "WorldCFrame").RightVector
+	end)
+	prop("Attachment", "WorldSecondaryAxis", function(self)
+		return Proxy.get(self, "WorldCFrame").UpVector
+	end)
+
+	-- Input Action System: actions exist and never fire without a person.
+	impl("InputAction", "GetState", function(self)
+		local t = safeGet(self, "Type", nil)
+		if t and t.Name == "Direction2D" then
+			return Vector2.zero
+		elseif t and (t.Name == "Direction1D" or t.Name == "ViewportPosition") then
+			return 0
+		end
+		return false
+	end)
+	impl("InputAction", "Fire", function(self, value)
+		signalOf(self, "StateChanged"):Fire(value)
+		if value == true then
+			signalOf(self, "Pressed"):Fire()
+		elseif value == false then
+			signalOf(self, "Released"):Fire()
+		end
 	end)
 	prop("Attachment", "Position", function(self)
 		return self.CFrame.Position
@@ -976,15 +1042,16 @@ local function installInstanceShims()
 
 	-- Remotes and bindables, wired between the two sides
 	impl("RemoteEvent", "FireServer", function(self, ...)
+		note("remote", "FireServer " .. self.Name .. " " .. tostring((...)))
 		local player = E.players[1]
-		signalOf(self, "OnServerEvent"):Fire(player, ...)
+		signalOf(self, "OnServerEvent"):FireQueued(player, ...)
 	end)
-	impl("RemoteEvent", "FireClient", function(self, player, ...)
-		if E.clientStarted then
-			signalOf(self, "OnClientEvent"):Fire(...)
-		end
+	impl("RemoteEvent", "FireClient", function(self, _player, ...)
+		note("remote", "FireClient " .. self.Name .. " " .. tostring((...)))
+		signalOf(self, "OnClientEvent"):FireQueued(...)
 	end)
 	impl("RemoteEvent", "FireAllClients", function(self, ...)
+		note("remote", "FireAllClients " .. self.Name .. " " .. tostring((...)))
 		if E.clientStarted then
 			signalOf(self, "OnClientEvent"):Fire(...)
 		end
@@ -1230,7 +1297,7 @@ local function installInstanceShims()
 		end
 		return nil, ray.Origin + ray.Direction, Vector3.yAxis, Enum.Material.Air
 	end)
-	impl("WorldRoot", "FindPartOnRayWithIgnoreList", function(self, ray, list)
+	impl("WorldRoot", "FindPartOnRayWithIgnoreList", function(_, ray, list)
 		local r = raycast(ray.Origin, ray.Direction, { FilterDescendantsInstances = list or {} })
 		if r then
 			return r.Instance, r.Position, r.Normal, r.Material
@@ -1353,6 +1420,122 @@ local function newTween(inst, info, goals)
 	return tween
 end
 
+-- EditableImage keeps real RGBA pixels, so painted skies, textures and decals can be drawn.
+local function newEditableImage(options)
+	local size = (type(options) == "table" and options.Size) or Vector2.new(512, 512)
+	local w, h = math.clamp(math.floor(size.X), 1, 1024), math.clamp(math.floor(size.Y), 1, 1024)
+	local img = setmetatable({ __image = true, Size = Vector2.new(w, h), w = w, h = h }, { __type = "Instance" })
+	img.buf = buffer.create(w * h * 4)
+	local function clip(pos, sz)
+		local x0, y0 = math.floor(pos.X), math.floor(pos.Y)
+		local x1, y1 = math.min(x0 + math.floor(sz.X), w), math.min(y0 + math.floor(sz.Y), h)
+		return x0, y0, x1, y1
+	end
+	-- source-over blend of one pixel, 0..1 colour and alpha
+	local function blend(at, r, g, b, a, overwrite)
+		local buf = img.buf
+		if overwrite or a >= 1 then
+			buffer.writeu8(buf, at, r * 255 + 0.5)
+			buffer.writeu8(buf, at + 1, g * 255 + 0.5)
+			buffer.writeu8(buf, at + 2, b * 255 + 0.5)
+			buffer.writeu8(buf, at + 3, a * 255 + 0.5)
+			return
+		end
+		local da = buffer.readu8(buf, at + 3) / 255
+		local oa = a + da * (1 - a)
+		if oa <= 0 then
+			return
+		end
+		for k, v in { r, g, b } do
+			local d = buffer.readu8(buf, at + k - 1) / 255
+			buffer.writeu8(buf, at + k - 1, math.clamp((v * a + d * da * (1 - a)) / oa, 0, 1) * 255 + 0.5)
+		end
+		buffer.writeu8(buf, at + 3, oa * 255 + 0.5)
+	end
+	local function overwrites(combine)
+		return combine ~= nil and tostring(combine):find("Overwrite") ~= nil
+	end
+	function img:WritePixelsBuffer(pos, sz, src)
+		local x0, y0, x1, y1 = clip(pos, sz)
+		local sw = math.floor(sz.X)
+		for y = math.max(y0, 0), y1 - 1 do
+			local from = math.max(x0, 0)
+			local n = x1 - from
+			if n > 0 then
+				buffer.copy(self.buf, (y * w + from) * 4, src, ((y - y0) * sw + (from - x0)) * 4, n * 4)
+			end
+		end
+		self.version = (self.version or 0) + 1
+	end
+	function img:ReadPixelsBuffer(pos, sz)
+		local sw, sh = math.floor(sz.X), math.floor(sz.Y)
+		local out = buffer.create(sw * sh * 4)
+		local x0, y0, x1, y1 = clip(pos, sz)
+		for y = math.max(y0, 0), y1 - 1 do
+			local from = math.max(x0, 0)
+			local n = x1 - from
+			if n > 0 then
+				buffer.copy(out, ((y - y0) * sw + (from - x0)) * 4, self.buf, (y * w + from) * 4, n * 4)
+			end
+		end
+		return out
+	end
+	function img:DrawRectangle(pos, sz, color, transparency, combine)
+		local x0, y0, x1, y1 = clip(pos, sz)
+		local a, ow = 1 - (transparency or 0), overwrites(combine)
+		for y = math.max(y0, 0), y1 - 1 do
+			for x = math.max(x0, 0), x1 - 1 do
+				blend((y * w + x) * 4, color.R, color.G, color.B, a, ow)
+			end
+		end
+	end
+	function img:DrawCircle(center, radius, color, transparency, combine)
+		local a, ow = 1 - (transparency or 0), overwrites(combine)
+		local r2 = radius * radius
+		for y = math.max(math.floor(center.Y - radius), 0), math.min(math.ceil(center.Y + radius), h - 1) do
+			for x = math.max(math.floor(center.X - radius), 0), math.min(math.ceil(center.X + radius), w - 1) do
+				if (x - center.X) ^ 2 + (y - center.Y) ^ 2 <= r2 then
+					blend((y * w + x) * 4, color.R, color.G, color.B, a, ow)
+				end
+			end
+		end
+	end
+	function img:DrawImage(pos, other, combine)
+		if type(other) ~= "table" or not other.__image then
+			return
+		end
+		local ow = overwrites(combine)
+		local ob = other.buf
+		for y = 0, other.h - 1 do
+			local ty = math.floor(pos.Y) + y
+			if ty >= 0 and ty < h then
+				for x = 0, other.w - 1 do
+					local tx = math.floor(pos.X) + x
+					if tx >= 0 and tx < w then
+						local s = (y * other.w + x) * 4
+						blend(
+							(ty * w + tx) * 4,
+							buffer.readu8(ob, s) / 255,
+							buffer.readu8(ob, s + 1) / 255,
+							buffer.readu8(ob, s + 2) / 255,
+							buffer.readu8(ob, s + 3) / 255,
+							ow
+						)
+					end
+				end
+			end
+		end
+	end
+	function img:DrawLine() end
+	function img:DrawImageTransformed() end
+	function img:DrawImageProjected() end
+	function img:Destroy() end
+	function img:IsA(c)
+		return c == "EditableImage" or c == "Instance" or c == "Object"
+	end
+	return img
+end
+
 local function newEditableMesh()
 	local m = {
 		__mesh = true,
@@ -1473,12 +1656,13 @@ local function newEditableMesh()
 		lo = lo or Vector3.zero
 		hi = hi or Vector3.zero
 		local mid = (lo + hi) / 2
-		local p, n, c = {}, {}, {}
-		local hasNormals = false
+		local p, n, c, uv = {}, {}, {}, {}
+		local hasNormals, hasUV = false, false
 		for f, tri in self.faces do
 			if not self.removed[f] then
 				local fn = self.faceNormals[f]
 				local fc = self.faceColors[f]
+				local fu = self.faceUVs[f]
 				for k = 1, 3 do
 					local v = self.verts[tri[k]] - mid
 					table.insert(p, v.X)
@@ -1495,6 +1679,15 @@ local function newEditableMesh()
 						table.insert(n, 0)
 						table.insert(n, 0)
 					end
+					local t = fu and self.uvs[fu[k]]
+					if t then
+						hasUV = true
+						table.insert(uv, t.X)
+						table.insert(uv, t.Y)
+					else
+						table.insert(uv, 0)
+						table.insert(uv, 0)
+					end
 					local col = (fc and self.colors[fc[k]]) or self.vertColor[tri[k]]
 					if col then
 						table.insert(c, col.R)
@@ -1510,7 +1703,14 @@ local function newEditableMesh()
 		end
 		local size = hi - lo
 		local id = #E.meshes + 1
-		self.baked = { id = id, size = size, p = p, n = if hasNormals then n else nil, c = c }
+		self.baked = {
+			id = id,
+			size = size,
+			p = p,
+			n = if hasNormals then n else nil,
+			c = c,
+			uv = if hasUV then uv else nil,
+		}
 		E.meshes[id] = self.baked
 		return self.baked
 	end
@@ -1540,7 +1740,7 @@ Engine.objectOf = function(content)
 	return objectOf(content)
 end
 
-local function newMeshPart(content, options)
+local function newMeshPart(content, _options)
 	local mp = Instance.new("MeshPart")
 	local obj = objectOf(content)
 	if obj and obj.__mesh then
@@ -1779,9 +1979,7 @@ local function installServiceShims()
 	-- Debris
 	impl("Debris", "AddItem", function(_, inst, t)
 		E.sched:delay(t or 10, function()
-			pcall(function()
-				inst:Destroy()
-			end)
+			pcall(E.destroy, inst)
 		end)
 	end)
 
@@ -1945,18 +2143,8 @@ local function installServiceShims()
 	impl("AssetService", "CreateMeshPartAsync", function(_, content, options)
 		return newMeshPart(content, options)
 	end)
-	impl("AssetService", "CreateEditableImage", function()
-		note("unsupported", "EditableImage")
-		local img = setmetatable({ Size = Vector2.new(1, 1) }, { __type = "Instance" })
-		function img:WritePixelsBuffer() end
-		function img:ReadPixelsBuffer()
-			return buffer.create(4)
-		end
-		function img:DrawRectangle() end
-		function img:DrawCircle() end
-		function img:DrawImage() end
-		function img:Destroy() end
-		return img
+	impl("AssetService", "CreateEditableImage", function(_, options)
+		return newEditableImage(options)
 	end)
 	impl("AssetService", "GetBundleDetailsAsync", function()
 		return {}
@@ -2005,7 +2193,13 @@ local function installServiceShims()
 	impl("UserInputService", "GetMouseDelta", function()
 		return Vector2.zero
 	end)
-	impl("UserInputService", "IsKeyDown", function()
+	impl("UserInputService", "IsKeyDown", function(_, key)
+		return E.keysDown[key.Name] == true
+	end)
+	impl("UserInputService", "IsGamepadButtonDown", function()
+		return false
+	end)
+	impl("UserInputService", "IsNavigationGamepad", function()
 		return false
 	end)
 	impl("UserInputService", "IsMouseButtonPressed", function()
@@ -2070,9 +2264,15 @@ local function installServiceShims()
 	prop("UserInputService", "OnScreenKeyboardVisible", function()
 		return false
 	end)
-	impl("ContextActionService", "BindAction", function() end)
-	impl("ContextActionService", "BindActionAtPriority", function() end)
-	impl("ContextActionService", "UnbindAction", function() end)
+	impl("ContextActionService", "BindAction", function(_, name, fn, _button, ...)
+		E.actions[name] = { fn = fn, inputs = { ... } }
+	end)
+	impl("ContextActionService", "BindActionAtPriority", function(_, name, fn, _button, _priority, ...)
+		E.actions[name] = { fn = fn, inputs = { ... } }
+	end)
+	impl("ContextActionService", "UnbindAction", function(_, name)
+		E.actions[name] = nil
+	end)
 	impl("ContextActionService", "UnbindAllActions", function() end)
 	impl("ContextActionService", "SetTitle", function() end)
 	impl("ContextActionService", "SetImage", function() end)
@@ -2671,7 +2871,7 @@ local function spawnCharacter(player)
 	local old = player.Character
 	if old then
 		signalOf(player, "CharacterRemoving"):Fire(old)
-		old:Destroy()
+		E.destroy(old)
 	end
 	local rig = makeRig(player.Name)
 	local root = rig.PrimaryPart
@@ -2728,7 +2928,6 @@ end
 
 local function startClient(player)
 	E.clientStarted = true
-	local players = E.game:GetService("Players")
 	local gui = player:FindFirstChild("PlayerGui")
 	local scripts = player:FindFirstChild("PlayerScripts")
 	for _, c in E.game:GetService("StarterGui"):GetChildren() do
@@ -2767,6 +2966,129 @@ local function startClient(player)
 end
 
 --------------------------------------------------------------------------------
+-- Input: what a person would do, for --press, --click and --driver
+--------------------------------------------------------------------------------
+
+local function inputObject(keyName, state)
+	local isMouse = keyName == "MouseButton1" or keyName == "MouseButton2"
+	return setmetatable({
+		KeyCode = if isMouse then nil else E.Enum.KeyCode[keyName], -- Lune has no KeyCode.Unknown
+		UserInputType = if isMouse then Enum.UserInputType[keyName] else Enum.UserInputType.Keyboard,
+		UserInputState = state,
+		Position = Vector3.new(E.screen.X / 2, E.screen.Y / 2, 0),
+		Delta = Vector3.zero,
+		IsModifierKeyDown = function()
+			return false
+		end,
+	}, { __type = "InputObject" })
+end
+
+-- Presses (or releases) a key the way every input system in a game would hear it.
+local function key(keyName: string, down: boolean)
+	local state = if down then Enum.UserInputState.Begin else Enum.UserInputState.End
+	E.keysDown[keyName] = down or nil
+	local obj = inputObject(keyName, state)
+	local before = E.sched.current
+	E.sched.current = "client"
+	local uis = E.game:GetService("UserInputService")
+	signalOf(uis, if down then "InputBegan" else "InputEnded"):Fire(obj, false)
+	for name, a in E.actions do
+		for _, input in a.inputs do
+			if input == obj.KeyCode or input == obj.UserInputType then
+				local th = coroutine.create(a.fn)
+				E.sched.side[th] = "client"
+				E.sched:resume(th, name, state, obj)
+			end
+		end
+	end
+	-- Input Action System: bindings whose KeyCode matches fire their action.
+	for _, d in E.game:GetDescendants() do
+		if d.ClassName == "InputBinding" then
+			local kc = safeGet(d, "KeyCode", nil)
+			if kc and kc.Name == keyName and d.Parent and d.Parent.ClassName == "InputAction" then
+				local action = d.Parent
+				signalOf(action, "StateChanged"):Fire(down)
+				signalOf(action, if down then "Pressed" else "Released"):Fire()
+			end
+		end
+	end
+	E.sched.current = before
+end
+
+local function findButton(label: string)
+	local want = string.lower(label)
+	local best
+	for _, p in E.players do
+		local gui = p:FindFirstChild("PlayerGui")
+		if gui then
+			for _, d in gui:GetDescendants() do
+				if d:IsA("GuiButton") then
+					local text = string.lower(safeGet(d, "Text", "") or "")
+					if string.lower(d.Name) == want or text == want then
+						return d
+					elseif
+						not best
+						and (string.find(text, want, 1, true) or string.find(string.lower(d.Name), want, 1, true))
+					then
+						best = d
+					end
+				end
+			end
+		end
+	end
+	return best
+end
+
+local function click(target)
+	local button = if type(target) == "string" then findButton(target) else Proxy.unwrap(target)
+	if not button then
+		note("input", "no button matching '" .. tostring(target) .. "'")
+		return false
+	end
+	local before = E.sched.current
+	E.sched.current = "client"
+	signalOf(button, "MouseButton1Down"):Fire(E.screen.X / 2, E.screen.Y / 2)
+	signalOf(button, "MouseButton1Up"):Fire(E.screen.X / 2, E.screen.Y / 2)
+	signalOf(button, "MouseButton1Click"):Fire()
+	signalOf(button, "Activated"):Fire(inputObject("MouseButton1", Enum.UserInputState.End), 1)
+	E.sched.current = before
+	return true
+end
+
+local function driverApi()
+	return {
+		player = function()
+			return Proxy.wrap(E.players[1])
+		end,
+		wait = function(t)
+			return E.sched:wait(t)
+		end,
+		press = function(k, hold)
+			key(k, true)
+			E.sched:wait(hold or 0.1)
+			key(k, false)
+		end,
+		hold = key,
+		click = click,
+		button = function(label)
+			return Proxy.wrap(findButton(label))
+		end,
+		fire = function(remoteName, ...)
+			for _, d in E.game:GetService("ReplicatedStorage"):GetDescendants() do
+				if d.Name == remoteName and d:IsA("RemoteEvent") then
+					signalOf(d, "OnServerEvent"):Fire(E.players[1], ...)
+					return true
+				end
+			end
+			return false
+		end,
+		log = function(...)
+			E.output("driver", ...)
+		end,
+	}
+end
+
+--------------------------------------------------------------------------------
 -- Entry
 --------------------------------------------------------------------------------
 
@@ -2791,6 +3113,9 @@ function Engine.run(game, options: Options?)
 		logs = {},
 		signals = setmetatable({}, { __mode = "k" }),
 		tagListeners = {},
+		keysDown = {},
+		actions = {},
+		destroyed = setmetatable({}, { __mode = "k" }),
 		callbacks = setmetatable({}, { __mode = "k" }),
 		pivots = setmetatable({}, { __mode = "k" }),
 		scales = setmetatable({}, { __mode = "k" }),
@@ -2970,6 +3295,38 @@ function Engine.run(game, options: Options?)
 				E.sched.current = "client"
 				startClient(first)
 				E.sched.current = "server"
+				-- Scripted input: --press/--click times count from the start of the run.
+				for _, step in opts.inputs or {} do
+					E.sched:delay(math.max(0, step.at - E.sched.now), function()
+						if step.kind == "press" then
+							key(step.value, true)
+							E.sched:wait(0.1)
+							key(step.value, false)
+						else
+							click(step.value)
+						end
+					end)
+				end
+				if opts.driver then
+					-- The driver shares the client's module cache, so it sees the same module state the game does.
+					local env = table.clone(E.globals)
+					env.require = requireFrom(E.game:GetService("ReplicatedStorage"))
+					local ok, chunk = pcall(luau.load, opts.driver.source, {
+						debugName = opts.driver.name,
+						environment = env,
+					})
+					if ok then
+						local th = coroutine.create(function()
+							local fn = chunk()
+							fn(driverApi())
+						end)
+						E.sched.side[th] = "client"
+						E.sched.origin[th] = "driver"
+						E.sched:resume(th)
+					else
+						E.recordError("driver", tostring(chunk))
+					end
+				end
 			end
 		end
 		if joined and not spawned and E.sched.now >= spawnAt then
@@ -2999,6 +3356,7 @@ function Engine.run(game, options: Options?)
 		cost = E.sched.cost,
 		fnCost = E.fnCost,
 		fnCalls = E.fnCalls,
+		stuck = E.sched:stuck(6),
 		scanTime = E.sched.scanTime,
 		maxQueue = E.sched.maxQueue,
 		players = E.players,

@@ -37,6 +37,21 @@ while i <= #args do
 		opts.verbose = true
 	elseif a == "--profile" then
 		opts.profile = true
+	elseif a == "--press" or a == "--click" then
+		-- "E@3" or "E@3,Space@5": key (or button label) and the second to do it at
+		opts.inputs = opts.inputs or {}
+		for item in string.gmatch(args[i + 1], "[^,]+") do
+			local value, at = string.match(item, "^(.-)@([%d.]+)$")
+			table.insert(opts.inputs, {
+				kind = if a == "--press" then "press" else "click",
+				value = value or item,
+				at = tonumber(at) or 2,
+			})
+		end
+		i += 1
+	elseif a == "--driver" then
+		opts.driver = { name = args[i + 1], source = fs.readFile(args[i + 1]) }
+		i += 1
 	elseif a == "--report" then
 		opts.report = args[i + 1]
 		i += 1
@@ -68,6 +83,8 @@ if opts.run then
 		device = opts.device,
 		verbose = opts.verbose,
 		profile = opts.profile,
+		inputs = opts.inputs,
+		driver = opts.driver,
 	})
 end
 local runTime = os.clock() - started - loadTime
@@ -78,11 +95,89 @@ local scene = Scene.build(game, {
 		local obj = run and Engine.objectOf(content)
 		return obj and obj.__mesh and obj:bake()
 	end,
+	imageFromContent = function(content)
+		local obj = run and Engine.objectOf(content)
+		return obj and obj.__image and obj
+	end,
 	terrain = run and run.terrain,
 	terrainColors = run and run.terrainColors,
 })
 scene.source = string.match(input, "[^/\\]+$")
 scene.simulated = opts.run or 0
+
+-- Mesh data goes into <scene>.bin: positions as float32, normals and colours as bytes.
+-- JSON numbers for a 250k-triangle scene would be about 100 MB; this is about 12.
+local total = 0
+for _, m in scene.meshes do
+	local count = #m.p // 3
+	m.count = count
+	m.offset = total
+	total += count * 12
+	total += (if m.n then count * 4 else 0) + (if m.c then count * 4 else 0)
+	total += if m.uv then count * 8 else 0
+end
+-- Painted images follow as RGBA bytes, at most 512 pixels a side.
+local MAX_IMAGE = 512
+for _, img in scene.images do
+	local step = math.max(1, math.ceil(math.max(img.w, img.h) / MAX_IMAGE))
+	img.step = step
+	img.sw, img.sh = img.w // step, img.h // step
+	img.offset = total
+	total += img.sw * img.sh * 4
+end
+local bin = buffer.create(math.max(total, 4))
+for _, m in scene.meshes do
+	local at = m.offset
+	for i = 1, #m.p do
+		buffer.writef32(bin, at, m.p[i])
+		at += 4
+	end
+	if m.n then
+		for i = 0, m.count - 1 do
+			for k = 1, 3 do
+				buffer.writei8(bin, at + k - 1, math.clamp(math.round(m.n[i * 3 + k] * 127), -127, 127))
+			end
+			at += 4
+		end
+	end
+	if m.c then
+		for i = 0, m.count - 1 do
+			for k = 1, 3 do
+				buffer.writeu8(bin, at + k - 1, math.clamp(math.round(m.c[i * 3 + k] * 255), 0, 255))
+			end
+			at += 4
+		end
+	end
+	if m.uv then
+		for i = 1, #m.uv do
+			buffer.writef32(bin, at, m.uv[i])
+			at += 4
+		end
+	end
+	m.hasN = m.n ~= nil
+	m.hasC = m.c ~= nil
+	m.hasUV = m.uv ~= nil
+	m.p, m.n, m.c, m.uv = nil, nil, nil, nil
+end
+for _, img in scene.images do
+	if img.step == 1 then
+		buffer.copy(bin, img.offset, img.buf, 0, img.w * img.h * 4)
+	else
+		for y = 0, img.sh - 1 do
+			for x = 0, img.sw - 1 do
+				buffer.writeu32(
+					bin,
+					img.offset + (y * img.sw + x) * 4,
+					buffer.readu32(img.buf, ((y * img.step) * img.w + x * img.step) * 4)
+				)
+			end
+		end
+	end
+	img.w, img.h = img.sw, img.sh
+	img.buf, img.sw, img.sh, img.step = nil, nil, nil, nil
+end
+scene.bin = string.match(output, "[^/\\]+$"):gsub("%.json$", "") .. ".bin"
+fs.writeFile(string.gsub(output, "%.json$", "") .. ".bin", bin)
 fs.writeFile(output, serde.encode("json", scene))
 
 local report = {
@@ -113,9 +208,10 @@ end
 
 print(
 	string.format(
-		"placeview: %d parts, %d meshes, %d lights, %d terrain fills  (load %.2fs, run %.2fs)",
+		"placeview: %d parts, %d meshes, %d images, %d lights, %d terrain fills  (load %.2fs, run %.2fs)",
 		scene.stats.parts,
 		#scene.meshes,
+		#scene.images,
 		#scene.lights,
 		#scene.terrain,
 		loadTime,
@@ -187,6 +283,12 @@ if run then
 			run.maxQueue or 0
 		)
 	)
+end
+if run and run.stuck and #run.stuck > 0 then
+	print("still waiting at the end (busy loops first):")
+	for _, t in run.stuck do
+		print(string.format("  %s, %s: %s", t.who, t.why, t.where))
+	end
 end
 for why, n in scene.stats.placeholders do
 	print(string.format("placeholder: %s x%d", why, n))

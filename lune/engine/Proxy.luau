@@ -15,6 +15,8 @@ local proxyOf = {} -- instance -> proxy
 local registry = {} -- class -> { props = {}, methods = {} }
 local resolved = {} -- ClassName -> merged members
 local nativeWrappers = {} -- member name -> wrapper that calls Lune's own method
+-- Values for properties Lune cannot store ("malformed property info"), kept beside the instance.
+local shadow = setmetatable({}, { __mode = "k" })
 
 local hooks = {
 	afterSet = nil :: ((any, string, any) -> ())?,
@@ -69,8 +71,10 @@ function Proxy.method(class: string, name: string, fn)
 	entry(class).methods[name] = fn
 end
 
-function Proxy.prop(class: string, name: string, get, set)
-	entry(class).props[name] = { get = get, set = set }
+-- generic: registered on every class without knowing which really has it (events), so a child
+-- with the same name wins, as it would in Roblox on a class without that member.
+function Proxy.prop(class: string, name: string, get, set, generic: boolean?)
+	entry(class).props[name] = { get = get, set = set, generic = generic }
 end
 
 local function isRaw(v): boolean
@@ -288,6 +292,12 @@ MT.__index = function(self, key)
 	local m = membersFor(inst.ClassName)
 	local p = m.props[key]
 	if p then
+		if p.generic then
+			local child = inst:FindFirstChild(key)
+			if child then
+				return wrap(child)
+			end
+		end
 		return wrapValue(p.get(inst))
 	end
 	local f = m.methods[key]
@@ -297,6 +307,14 @@ MT.__index = function(self, key)
 	local ok, v = pcall(rawIndex, inst, key)
 	if not ok then
 		local msg = tostring(v)
+		if string.find(msg, "malformed property info", 1, true) then
+			local held = shadow[inst]
+			if held and held[key] ~= nil then
+				return wrapValue(held[key])
+			end
+			local found, d = defaultFor(inst, key)
+			return if found then d else nil
+		end
 		if string.find(msg, "missing default value", 1, true) then
 			local found, d = defaultFor(inst, key)
 			if found then
@@ -327,7 +345,16 @@ function Proxy.set(inst, key, value)
 		hooks.setParent(inst, value)
 		return
 	else
-		inst[key] = value
+		local ok, err = pcall(function()
+			inst[key] = value
+		end)
+		if not ok then
+			if not string.find(tostring(err), "malformed property info", 1, true) then
+				error(err, 0)
+			end
+			shadow[inst] = shadow[inst] or {}
+			shadow[inst][key] = value
+		end
 	end
 	if hooks.afterSet then
 		hooks.afterSet(inst, key, value)

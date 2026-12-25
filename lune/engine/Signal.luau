@@ -36,6 +36,7 @@ function Signal:Connect(fn: (...any) -> ())
 		Connection
 	)
 	table.insert(self.list, c)
+	self:flush()
 	return c
 end
 Signal.connect = Signal.Connect
@@ -53,6 +54,10 @@ end
 function Signal:Wait()
 	local th = coroutine.running()
 	table.insert(self.waiting, th)
+	if sched then
+		sched.parked[th] = self.name
+	end
+	self:flush()
 	return coroutine.yield()
 end
 
@@ -76,8 +81,35 @@ function Signal:Fire(...)
 	local waiting = self.waiting
 	self.waiting = {}
 	for _, th in waiting do
+		if sched then
+			sched.parked[th] = nil
+		end
 		sched:resume(th, wrapAll(...))
 	end
+end
+
+-- Remote events hold what arrives while nobody listens and hand it to the first listener,
+-- like Roblox does for a client whose scripts connect after the server already spoke.
+function Signal:FireQueued(...)
+	if #self.list > 0 or #self.waiting > 0 then
+		self:Fire(...)
+		return
+	end
+	self.queued = self.queued or {}
+	table.insert(self.queued, table.pack(...))
+end
+
+function Signal:flush()
+	local q = self.queued
+	if not q then
+		return
+	end
+	self.queued = nil
+	sched:defer(function()
+		for _, args in q do
+			self:Fire(table.unpack(args, 1, args.n))
+		end
+	end)
 end
 
 function Signal:count(): number

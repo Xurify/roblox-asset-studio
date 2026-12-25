@@ -22,6 +22,10 @@ function Scheduler.new(onError: (string, thread) -> ())
 	-- Which script started a thread, so an error deep inside a callback still names its script.
 	self.origin = setmetatable({}, { __mode = "k" }) :: { [thread]: string }
 	self.resumes = 0
+	-- For the stuck report: how often each thread waited, and which signal it waits on now.
+	self.waits = setmetatable({}, { __mode = "k" }) :: { [thread]: number }
+	self.parked = setmetatable({}, { __mode = "k" }) :: { [thread]: string }
+	self.all = setmetatable({}, { __mode = "k" }) :: { [thread]: boolean }
 	self.cost = {} :: { [string]: number } -- seconds of real time per script, nested resumes counted twice
 	return self
 end
@@ -37,6 +41,7 @@ function Scheduler:resume(th: thread, ...)
 	local before = self.current
 	self.current = self.side[th] or before
 	self.resumes += 1
+	self.all[th] = true
 	local t0 = os.clock()
 	local ok, err = coroutine.resume(th, ...)
 	local spent = os.clock() - t0
@@ -89,9 +94,77 @@ end
 -- Yields the running thread; resumes on the first frame at or after `t` simulated seconds.
 function Scheduler:wait(t: number?): number
 	local th = coroutine.running()
+	self.waits[th] = (self.waits[th] or 0) + 1
 	self:push(self.now + math.max(t or 0, 0), th, "wait")
 	local elapsed = coroutine.yield()
 	return elapsed
+end
+
+-- Threads that never finished: busy waits that looped most, then threads parked on a signal.
+-- Each entry names the thread's script and where it is waiting.
+function Scheduler:stuck(limit: number): { { who: string, why: string, where: string } }
+	local out = {}
+	local function where(th: thread): string
+		local tb = debug.traceback(th) or ""
+		local lines = {}
+		for line in string.gmatch(tb, "[^\n]+") do
+			if not string.find(line, "[/\\]engine[/\\]") and not string.find(line, "stack traceback", 1, true) then
+				table.insert(lines, (string.gsub(line, "^%s+", "")))
+			end
+			if #lines >= 4 then
+				break
+			end
+		end
+		return table.concat(lines, " < ")
+	end
+	local loops = {}
+	for th, n in self.waits do
+		if n >= 60 and coroutine.status(th) == "suspended" and not self.cancelled[th] then
+			table.insert(loops, { th = th, n = n })
+		end
+	end
+	table.sort(loops, function(a, b)
+		return a.n > b.n
+	end)
+	for i = 1, math.min(limit, #loops) do
+		local th = loops[i].th
+		table.insert(out, { who = self.origin[th] or "?", why = loops[i].n .. " waits", where = where(th) })
+	end
+	-- every other suspended thread, grouped by where it stopped
+	local seen = {}
+	for _, t in out do
+		seen[t.where] = true
+	end
+	local groups = {}
+	for th in self.all do
+		if coroutine.status(th) == "suspended" and not self.cancelled[th] and (self.waits[th] or 0) < 60 then
+			local w = where(th)
+			if w == "" then
+				w = "(engine only) " .. string.gsub(string.sub(debug.traceback(th) or "", 1, 300), "\n", " | ")
+			end
+			if not seen[w] then
+				local g = groups[w]
+				if not g then
+					g = { who = self.origin[th] or "?", n = 0, why = self.parked[th], where = w }
+					groups[w] = g
+				end
+				g.n += 1
+			end
+		end
+	end
+	local rest = {}
+	for _, g in groups do
+		table.insert(rest, g)
+	end
+	table.sort(rest, function(a, b)
+		return a.n > b.n
+	end)
+	for i = 1, math.min(limit, #rest) do
+		local g = rest[i]
+		local why = (if g.why then "waits on " .. g.why else "suspended") .. (if g.n > 1 then " x" .. g.n else "")
+		table.insert(out, { who = g.who, why = why, where = g.where })
+	end
+	return out
 end
 
 function Scheduler:cancel(th: thread)

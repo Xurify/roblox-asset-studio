@@ -35,6 +35,7 @@ function parse(argv) {
 		else if (a === "--server-only") o.client = false;
 		else if (a === "--png") o.png = true;
 		else if (a === "--verbose") o.verbose = true;
+		else if (a === "--press" || a === "--click" || a === "--driver") o.extraLune = [...(o.extraLune || []), a, rest[++i]];
 		else if (a === "-h" || a === "--help") usage(0);
 		else o.files.push(a);
 	}
@@ -57,6 +58,7 @@ function exportScene(place, json, o) {
 	if (o.run) args.push("--run", String(o.run));
 	if (!o.client) args.push("--server-only");
 	if (o.verbose) args.push("--verbose");
+	if (o.extraLune) args.push(...o.extraLune.map((x, k) => (o.extraLune[k - 1] === "--driver" ? path.resolve(x) : x)));
 	args.push("--report", path.resolve(json.replace(/\.json$/, ".report.json")));
 	const r = spawnSync(findLune(), args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 << 20 });
 	process.stdout.write(r.stdout || "");
@@ -117,6 +119,7 @@ async function shoot(scenePath, o, outDir) {
 		if (url.pathname === "/") return route.fulfill({ body: pageHtml(base + "/three", base + "/web/render.js"), contentType: "text/html" });
 		if (url.pathname.startsWith("/three/")) file = path.join(threeDir(), url.pathname.slice(7));
 		else if (url.pathname.startsWith("/web/")) file = path.join(ROOT, "web", url.pathname.slice(5));
+		else if (url.pathname === "/scene.bin") file = scenePath.replace(/\.json$/, ".bin");
 		if (!file || !fs.existsSync(file)) return route.fulfill({ status: 404, body: "not found" });
 		route.fulfill({ body: fs.readFileSync(file), contentType: MIME[path.extname(file)] || "application/octet-stream" });
 	});
@@ -124,7 +127,8 @@ async function shoot(scenePath, o, outDir) {
 	await page.waitForFunction(() => window.placeviewReady === true, null, { timeout: 20000 });
 	const data = JSON.parse(fs.readFileSync(scenePath, "utf8"));
 	const started = Date.now();
-	const { stats, views } = await page.evaluate(([d, w, h]) => window.placeview.load(d, w, h), [data, w, h]);
+	const binUrl = data.bin ? base + "/scene.bin" : null;
+	const { stats, views } = await page.evaluate(([d, w, h, b]) => window.placeview.load(d, w, h, b), [data, w, h, binUrl]);
 	let list = views;
 	if (o.views) list = views.filter((v) => o.views.includes(v.name));
 	for (const [n, spec] of o.extra.entries()) {
@@ -171,7 +175,11 @@ async function main() {
 	}
 	const scenePath = path.join(outDir, "scene.json");
 	const isScene = place.endsWith(".json");
-	if (isScene) fs.copyFileSync(place, scenePath);
+	if (isScene && path.resolve(place) !== scenePath) {
+		fs.copyFileSync(place, scenePath);
+		const bin = place.replace(/\.json$/, ".bin");
+		if (fs.existsSync(bin)) fs.copyFileSync(bin, scenePath.replace(/\.json$/, ".bin"));
+	}
 	else exportScene(place, scenePath, o);
 	if (o.cmd === "shot") {
 		await shoot(scenePath, o, outDir);
@@ -183,7 +191,12 @@ async function main() {
 		// One file to share: render code inlined as data URLs, three.js from a CDN.
 		const enc = (s) => "data:text/javascript;base64," + Buffer.from(s).toString("base64");
 		const renderInline = render.replace('"./materials.js"', JSON.stringify(enc(materials)).replace(/"/g, '"'));
-		const html = pageHtml(`https://cdn.jsdelivr.net/npm/three@${v}`, enc(renderInline), json);
+		const binFile = scenePath.replace(/\.json$/, ".bin");
+		const binData = fs.existsSync(binFile) ? "data:application/octet-stream;base64," + fs.readFileSync(binFile).toString("base64") : "";
+		const html = pageHtml(`https://cdn.jsdelivr.net/npm/three@${v}`, enc(renderInline), json).replace(
+			'<script id="scene"',
+			`<script>window.PLACEVIEW_BIN = ${JSON.stringify(binData)};</script>\n<script id="scene"`
+		);
 		const file = path.join(outDir, `${name}.html`);
 		fs.writeFileSync(file, html);
 		console.log(file);

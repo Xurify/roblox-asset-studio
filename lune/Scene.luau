@@ -110,6 +110,7 @@ local SPECIAL = {
 --[[
 	options.meshOf: { [MeshPart]: baked mesh } from a play run
 	options.terrain: terrain fill records from a play run
+	options.imageFromContent: Content -> EditableImage record { w, h, buf } painted during a play run
 ]]
 function Scene.build(game, options)
 	options = options or {}
@@ -123,6 +124,7 @@ function Scene.build(game, options)
 		terrain = {},
 		texts = {},
 		spawns = {},
+		images = {},
 		stats = { parts = 0, hidden = 0, placeholders = {}, classes = {} },
 	}
 	local meshIndex = {}
@@ -132,11 +134,51 @@ function Scene.build(game, options)
 		stats.placeholders[why] = (stats.placeholders[why] or 0) + 1
 	end
 
+	local imageIndex = {}
+	-- Index of a painted image in scene.images, or nil for an uploaded or missing one.
+	local function addImage(content)
+		local img = content and options.imageFromContent and options.imageFromContent(content)
+		if not img then
+			return nil
+		end
+		if imageIndex[img] == nil then
+			table.insert(scene.images, { w = img.w, h = img.h, buf = img.buf })
+			imageIndex[img] = #scene.images - 1
+		end
+		return imageIndex[img]
+	end
+
+	local function decalsOn(part, entry)
+		for _, c in part:GetChildren() do
+			if c:IsA("Decal") then
+				local tex = addImage(get(c, "ColorMapContent", nil)) or addImage(get(c, "TextureContent", nil))
+				if tex then
+					entry.decals = entry.decals or {}
+					local d = {
+						face = enumName(get(c, "Face", nil), "Front"),
+						tex = tex,
+						c = rgb(get(c, "Color3", roblox.Color3.new(1, 1, 1))),
+						t = round(get(c, "Transparency", 0), 3),
+					}
+					if c:IsA("Texture") then
+						d.su = round(get(c, "StudsPerTileU", 2), 3)
+						d.sv = round(get(c, "StudsPerTileV", 2), 3)
+						d.ou = round(get(c, "OffsetStudsU", 0), 3)
+						d.ov = round(get(c, "OffsetStudsV", 0), 3)
+					end
+					table.insert(entry.decals, d)
+				else
+					placeholder("Decal or Texture with an uploaded image (not drawn)")
+				end
+			end
+		end
+	end
+
 	local function addMesh(baked)
 		if meshIndex[baked] then
 			return meshIndex[baked]
 		end
-		local entry = { p = {}, c = baked.c, n = baked.n, size = v3(baked.size) }
+		local entry = { p = {}, c = baked.c, n = baked.n, uv = baked.uv, size = v3(baked.size) }
 		for i, v in baked.p do
 			entry.p[i] = round(v, 3)
 		end
@@ -240,6 +282,9 @@ function Scene.build(game, options)
 					if baked then
 						entry.mesh = addMesh(baked)
 						entry.ms = v3(baked.size)
+						local look = d:FindFirstChildWhichIsA("SurfaceAppearance")
+						entry.tex = addImage(look and get(look, "ColorMapContent", nil))
+							or addImage(get(d, "TextureContent", nil))
 					else
 						entry.k = "block"
 						entry.ph = "mesh asset"
@@ -268,9 +313,7 @@ function Scene.build(game, options)
 						entry.cf = cf12(d.CFrame * CFrame.new(off))
 					end
 				end
-				if d:FindFirstChildWhichIsA("Decal") or d:FindFirstChildWhichIsA("Texture") then
-					placeholder("Decal or Texture (image not drawn)")
-				end
+				decalsOn(d, entry)
 				if d:IsA("SpawnLocation") then
 					table.insert(scene.spawns, cf12(d.CFrame * CFrame.new(0, d.Size.Y / 2 + 3, 0)))
 				end
@@ -364,11 +407,20 @@ function Scene.build(game, options)
 				haze = round(get(d, "Haze", 0), 3),
 			}
 		elseif d:IsA("Sky") then
+			local faces = {}
+			local painted = 0
+			for key, prop in { ft = "Front", bk = "Back", lf = "Left", rt = "Right", up = "Up", dn = "Down" } do
+				faces[key] = addImage(get(d, "Skybox" .. prop .. "Content", nil))
+				if faces[key] then
+					painted += 1
+				end
+			end
 			scene.sky = {
 				celestial = get(d, "CelestialBodiesShown", true),
 				stars = get(d, "StarCount", 3000),
 				sunSize = get(d, "SunAngularSize", 21),
-				custom = get(d, "SkyboxFt", "") ~= "",
+				custom = painted > 0 or get(d, "SkyboxFt", "") ~= "",
+				faces = if painted == 6 then faces else nil,
 			}
 		elseif d:IsA("BloomEffect") and get(d, "Enabled", true) then
 			effects.bloom = {

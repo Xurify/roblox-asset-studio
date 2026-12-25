@@ -65,8 +65,9 @@ const PATTERNS = {
 		const n = fbm(seed, 2, 4);
 		const fine = fbm(seed + 5, 32, 2);
 		return (u, v) => {
-			const ring = Math.sin((v * 9 + n(u, v) * 3.5) * Math.PI * 2) * 0.5 + 0.5;
-			const s = 0.78 + ring * 0.16 + fine(u, v) * 0.08;
+			// long, soft streaks along the grain, as Studio's wood reads from a few studs away
+			const ring = Math.sin((v * 14 + n(u, v) * 1.2) * Math.PI * 2) * 0.5 + 0.5;
+			const s = 0.88 + ring * 0.07 + fine(u, v) * 0.05;
 			return [s, ring * 0.6 + fine(u, v) * 0.4];
 		};
 	},
