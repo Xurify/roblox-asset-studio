@@ -5,7 +5,6 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { MATERIALS, TERRAIN_COLORS, textures } from "./materials.js";
 
 const FACE_NORMAL = {
@@ -51,7 +50,7 @@ function boxGeometry(sx, sy, sz, tile) {
 	return g;
 }
 
-function wedgeGeometry(sx, sy, sz) {
+function wedgeGeometry(sx, sy, sz, tile) {
 	// Bottom face and back (+Z) face are full; the slope falls from the top back edge to the bottom front edge.
 	const x = sx / 2,
 		y = sy / 2,
@@ -74,10 +73,10 @@ function wedgeGeometry(sx, sy, sz) {
 		[0, 3, 4], // left
 		[1, 5, 2], // right
 	];
-	return triangles(v, tris);
+	return triangles(v, tris, tile);
 }
 
-function cornerWedgeGeometry(sx, sy, sz) {
+function cornerWedgeGeometry(sx, sy, sz, tile) {
 	const x = sx / 2,
 		y = sy / 2,
 		z = sz / 2;
@@ -96,20 +95,43 @@ function cornerWedgeGeometry(sx, sy, sz) {
 		[2, 3, 4],
 		[3, 0, 4],
 	];
-	return triangles(v, tris);
+	return triangles(v, tris, tile);
 }
 
-function triangles(v, tris) {
+function triangles(v, tris, tile) {
 	const pos = [];
 	for (const t of tris) for (const i of t) pos.push(...v[i]);
 	const g = new THREE.BufferGeometry();
 	g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-	g.computeVertexNormals();
 	// Flat shading: each triangle has its own corners, so computed normals are already per face.
-	const uv = [];
-	for (let i = 0; i < pos.length / 3; i++) uv.push(pos[i * 3] / 4 + pos[i * 3 + 2] / 4, pos[i * 3 + 1] / 4);
-	g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+	g.computeVertexNormals();
+	projectUV(g, tile);
 	return g;
+}
+
+// Studio lays its built-in materials on wedges and meshes from the nearest side, in studs, so a plank
+// keeps its real width whatever the shape. Each triangle takes the side it faces most.
+function projectUV(g, tile) {
+	const p = g.attributes.position;
+	const uv = new Float32Array(p.count * 2);
+	const [a, b, c, n] = [0, 0, 0, 0].map(() => new THREE.Vector3());
+	for (let i = 0; i + 2 < p.count; i += 3) {
+		const corners = [a.fromBufferAttribute(p, i), b.fromBufferAttribute(p, i + 1), c.fromBufferAttribute(p, i + 2)];
+		n.subVectors(b, a).cross(c.clone().sub(a));
+		const x = Math.abs(n.x),
+			y = Math.abs(n.y),
+			z = Math.abs(n.z);
+		for (let k = 0; k < 3; k++) {
+			const v = corners[k];
+			const at = (i + k) * 2;
+			if (y >= x && y >= z) (uv[at] = v.x), (uv[at + 1] = v.z);
+			else if (x >= z) (uv[at] = v.z), (uv[at + 1] = v.y);
+			else (uv[at] = v.x), (uv[at + 1] = v.y);
+			uv[at] /= tile;
+			uv[at + 1] /= tile;
+		}
+	}
+	g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
 }
 
 function sphereGeometry(d, tile) {
@@ -153,7 +175,7 @@ function unpackMesh(mesh, bin) {
 	return mesh;
 }
 
-function meshGeometry(mesh, size) {
+function meshGeometry(mesh, size, tile) {
 	const g = new THREE.BufferGeometry();
 	const ms = mesh.size;
 	const k = [size[0] / (ms[0] || 1), size[1] / (ms[1] || 1), size[2] / (ms[2] || 1)];
@@ -164,7 +186,8 @@ function meshGeometry(mesh, size) {
 		p[i + 2] = mesh.p[i + 2] * k[2];
 	}
 	g.setAttribute("position", new THREE.BufferAttribute(p, 3));
-	if (mesh.uv) g.setAttribute("uv", new THREE.BufferAttribute(mesh.uv, 2));
+	if (tile) projectUV(g, tile);
+	else if (mesh.uv) g.setAttribute("uv", new THREE.BufferAttribute(mesh.uv, 2));
 	if (mesh.c) {
 		const c = new Float32Array(mesh.c.length);
 		const tmp = new THREE.Color();
@@ -220,8 +243,8 @@ function materialFor(part, opts = {}) {
 			color: srgb(part.c),
 			roughness: def.r,
 			metalness: def.m,
-			map: opts.vertexColors ? null : tex.map,
-			bumpMap: opts.vertexColors ? null : tex.bump,
+			map: tex.map,
+			bumpMap: tex.bump,
 			bumpScale: tex.bump ? 0.8 : 0,
 			vertexColors: !!opts.vertexColors,
 		});
@@ -259,27 +282,34 @@ function materialFor(part, opts = {}) {
 // ---------------------------------------------------------------------------------------------
 // Scene
 
+// Fitted to Studio screenshots of two games: see docs/LOOK-MATCH.md. three.js divides light by pi, hence the size.
+const SUN_PER_BRIGHTNESS = Math.PI * 0.4;
+const AMBIENT = Math.PI * 0.8;
+const SKY_LIGHT = 0.6;
+
 function sunDirection(clock, latitude) {
-	// Equinox sun for an observer at `latitude`: x east, y up, z south (Roblox's -Z faces north).
+	// Measured in Studio (the-bus-game's Look.luau): z = sin(latitude - 23.5), and round that axis it goes once a day.
 	const h = ((clock - 12) / 24) * Math.PI * 2;
-	const phi = (latitude * Math.PI) / 180;
-	const east = -Math.sin(h);
-	const up = Math.cos(phi) * Math.cos(h);
-	const north = -Math.sin(phi) * Math.cos(h);
-	return new THREE.Vector3(east, up, -north).normalize();
+	const tilt = ((latitude - 23.5) * Math.PI) / 180;
+	return new THREE.Vector3(-Math.sin(h) * Math.cos(tilt), Math.cos(h) * Math.cos(tilt), Math.sin(tilt));
 }
 
-const colorCorrectionShader = {
+// The last step: exposure, tone curve, then the place's ColorCorrection in display values, as Roblox does it.
+// Studio shows mid tones almost as authored and only rolls off near white, so a filmic curve would be wrong.
+const finishShader = {
 	uniforms: {
 		tDiffuse: { value: null },
+		exposure: { value: 1 },
 		brightness: { value: 0 },
 		contrast: { value: 0 },
 		saturation: { value: 0 },
 		tint: { value: new THREE.Color(1, 1, 1) },
 	},
 	vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-	fragmentShader: `uniform sampler2D tDiffuse; uniform float brightness, contrast, saturation; uniform vec3 tint; varying vec2 vUv;
-	void main(){ vec4 c = texture2D(tDiffuse, vUv); vec3 col = c.rgb + brightness;
+	fragmentShader: `uniform sampler2D tDiffuse; uniform float exposure, brightness, contrast, saturation; uniform vec3 tint; varying vec2 vUv;
+	vec3 shoulder(vec3 x){ vec3 over = max(x - 0.6, 0.0); return min(x, vec3(0.6)) + 0.4 * (1.0 - exp(-over / 0.4)); }
+	vec3 display(vec3 x){ return mix(x * 12.92, 1.055 * pow(x, vec3(0.41666)) - 0.055, step(0.0031308, x)); }
+	void main(){ vec4 c = texture2D(tDiffuse, vUv); vec3 col = display(shoulder(max(c.rgb * exposure, 0.0))) + brightness;
 	col = (col - 0.5) * (1.0 + contrast) + 0.5; float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
 	col = mix(vec3(l), col, 1.0 + saturation); col *= tint; gl_FragColor = vec4(clamp(col, 0.0, 1.0), c.a); }`,
 };
@@ -423,8 +453,7 @@ export class Viewer {
 		this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
 		this.renderer.setPixelRatio(1);
 		this.renderer.setSize(width, height, false);
-		this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-		this.renderer.toneMappingExposure = 1;
+		this.renderer.toneMapping = THREE.NoToneMapping;
 		this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 		this.renderer.shadowMap.enabled = true;
 		this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -456,19 +485,20 @@ export class Viewer {
 			let map = null;
 			if (part.k === "mesh" && data.meshes[part.mesh]) {
 				const mesh = unpackMesh(data.meshes[part.mesh], bin);
-				const key = `m${part.mesh}|${sx}|${sy}|${sz}`;
-				geo = geoCache.get(key);
-				if (!geo) geoCache.set(key, (geo = meshGeometry(mesh, part.s)));
-				vertexColors = !!mesh.c;
 				if (part.tex != null && mesh.uv) map = this.textures[part.tex];
+				const grain = map ? 0 : tile;
+				const key = `m${part.mesh}|${sx}|${sy}|${sz}|${grain}`;
+				geo = geoCache.get(key);
+				if (!geo) geoCache.set(key, (geo = meshGeometry(mesh, part.s, grain)));
+				vertexColors = !!mesh.c;
 			} else {
 				const key = `${part.k}|${sx}|${sy}|${sz}|${tile}`;
 				geo = geoCache.get(key);
 				if (!geo) {
 					if (part.k === "ball") geo = sphereGeometry(Math.min(sx, sy, sz), tile);
 					else if (part.k === "cylinder") geo = cylinderGeometry(sx, Math.min(sy, sz), tile, true);
-					else if (part.k === "wedge") geo = wedgeGeometry(sx, sy, sz);
-					else if (part.k === "cornerwedge") geo = cornerWedgeGeometry(sx, sy, sz);
+					else if (part.k === "wedge") geo = wedgeGeometry(sx, sy, sz, tile);
+					else if (part.k === "cornerwedge") geo = cornerWedgeGeometry(sx, sy, sz, tile);
 					else geo = boxGeometry(sx, sy, sz, tile);
 					geoCache.set(key, geo);
 				}
@@ -498,7 +528,7 @@ export class Viewer {
 			let geo;
 			if (t.k === "ball") geo = sphereGeometry(sx, def.tile || 8);
 			else if (t.k === "ycylinder") geo = cylinderGeometry(sy, sx, def.tile || 8, false);
-			else if (t.k === "wedge") geo = wedgeGeometry(sx, sy, sz);
+			else if (t.k === "wedge") geo = wedgeGeometry(sx, sy, sz, def.tile || 8);
 			else geo = boxGeometry(sx, sy, sz, def.tile || 8);
 			// Water: a clear tinted surface with a little sky in it, as Roblox draws terrain water from above.
 			const mat = def.water
@@ -584,12 +614,13 @@ export class Viewer {
 			skyScene.add(makeSky(sunDir, atm, night));
 		}
 		scene.environment = pmrem.fromScene(skyScene, 0.04).texture;
-		scene.environmentIntensity = night ? 0.1 : 0.45 + (L.diffuse || 0) * 0.5;
+		scene.environmentIntensity = night ? 0.1 : 0.08 + (L.diffuse || 0) * SKY_LIGHT;
 
 		const brightness = L.brightness ?? 2;
-		const sunColor = new THREE.Color(1, 0.96, 0.9);
+		const sunColor = new THREE.Color(1, 0.96, 0.91);
 		if (sunDir.y < 0.25) sunColor.lerp(new THREE.Color(1, 0.62, 0.36), 1 - Math.max(0, sunDir.y) / 0.25);
-		const sun = new THREE.DirectionalLight(sunColor, night ? 0.2 : 0.6 + brightness * 0.55);
+		if (L.shiftTop) sunColor.add(srgb(L.shiftTop));
+		const sun = new THREE.DirectionalLight(sunColor, night ? 0.6 : brightness * SUN_PER_BRIGHTNESS);
 		const lightDir = night ? sunDir.clone().negate() : sunDir;
 		if (night) sun.color.set(0x8ea6d8);
 		sun.castShadow = L.shadows !== false;
@@ -604,9 +635,8 @@ export class Viewer {
 
 		const outdoor = srgb(L.outdoor || [0.5, 0.5, 0.5]);
 		const ambient = srgb(L.ambient || [0.27, 0.27, 0.27]);
-		const hemi = new THREE.HemisphereLight(outdoor, ambient, night ? 0.3 : 0.75);
+		const hemi = new THREE.HemisphereLight(outdoor, outdoor.clone().lerp(ambient, 0.5), night ? 1 : AMBIENT);
 		scene.add(hemi);
-		scene.add(new THREE.AmbientLight(ambient, 0.25));
 
 		// Fog: Atmosphere wins over the old FogEnd.
 		if (atm) {
@@ -656,17 +686,17 @@ export class Viewer {
 			fx.bloom ? Math.max(1.1, fx.bloom.threshold) : 1.3
 		);
 		composer.addPass(bloom);
-		composer.addPass(new OutputPass());
+		const finish = new ShaderPass(finishShader);
+		finish.uniforms.exposure.value = Math.pow(2, L.exposure || 0);
 		if (fx.color) {
-			const cc = new ShaderPass(colorCorrectionShader);
-			cc.uniforms.brightness.value = fx.color.brightness;
-			cc.uniforms.contrast.value = fx.color.contrast;
-			cc.uniforms.saturation.value = fx.color.saturation;
-			cc.uniforms.tint.value = srgb(fx.color.tint);
-			composer.addPass(cc);
+			finish.uniforms.brightness.value = fx.color.brightness;
+			finish.uniforms.contrast.value = fx.color.contrast;
+			finish.uniforms.saturation.value = fx.color.saturation;
+			// The tint multiplies the finished picture, so it stays in display values.
+			finish.uniforms.tint.value = new THREE.Color().setRGB(...fx.color.tint, THREE.LinearSRGBColorSpace);
 		}
+		composer.addPass(finish);
 		this.composer = composer;
-		this.renderer.toneMappingExposure = Math.pow(2, L.exposure || 0);
 		this.stats = { drawn, lights: this.lights.length };
 		this.bounds = this.computeBounds();
 		return this.stats;

@@ -54,6 +54,25 @@ function fbm(seed, base = 4, octaves = 4) {
 	};
 }
 
+// Tiling noise stretched along u: `along` cells one way, `across` the other.
+function streaks(seed, along, across) {
+	const r = rng(seed);
+	const g = Array.from({ length: along * across }, r);
+	const smooth = (t) => t * t * (3 - 2 * t);
+	const at = (x, y) => g[(((y % across) + across) % across) * along + (((x % along) + along) % along)];
+	return (u, v) => {
+		const x = u * along,
+			y = v * across;
+		const xi = Math.floor(x),
+			yi = Math.floor(y);
+		const sx = smooth(x - xi),
+			sy = smooth(y - yi);
+		const top = at(xi, yi) + (at(xi + 1, yi) - at(xi, yi)) * sx;
+		const low = at(xi, yi + 1) + (at(xi + 1, yi + 1) - at(xi, yi + 1)) * sx;
+		return top + (low - top) * sy;
+	};
+}
+
 // fn(u, v) -> [shade 0..1 (multiplies colour), height 0..1 (bump)]
 const PATTERNS = {
 	flat: () => () => [1, 0.5],
@@ -61,28 +80,29 @@ const PATTERNS = {
 		const n = fbm(3, 8, 3);
 		return (u, v) => [0.97 + n(u, v) * 0.03, n(u, v)];
 	},
+	// Grain runs along u. Stretched noise, because even stripes read as corduroy.
 	wood: (seed = 11) => {
-		const n = fbm(seed, 2, 4);
-		const fine = fbm(seed + 5, 32, 2);
+		const broad = streaks(seed, 2, 12);
+		const fine = streaks(seed + 5, 4, 72);
+		const pores = streaks(seed + 9, 10, 128);
 		return (u, v) => {
-			// long, soft streaks along the grain, as Studio's wood reads from a few studs away
-			const ring = Math.sin((v * 14 + n(u, v) * 1.2) * Math.PI * 2) * 0.5 + 0.5;
-			const s = 0.88 + ring * 0.07 + fine(u, v) * 0.05;
-			return [s, ring * 0.6 + fine(u, v) * 0.4];
+			const g = broad(u, v) * 0.5 + fine(u, v) * 0.5;
+			const pore = pores(u, v) > 0.8 ? 0.07 : 0;
+			return [0.8 + g * 0.24 - pore, g - pore * 3];
 		};
 	},
 	planks: () => {
-		const n = fbm(17, 2, 4);
-		const fine = fbm(23, 32, 2);
+		const broad = streaks(17, 2, 24);
+		const fine = streaks(23, 4, 96);
 		return (u, v) => {
-			const row = Math.floor(v * 4);
-			const shift = (row * 0.37) % 1;
-			const x = (u + shift) % 1;
-			const seam = Math.min(Math.abs(v * 4 - Math.round(v * 4)), Math.abs(x * 2 - Math.round(x * 2)) * 0.5);
-			const line = seam < 0.03 ? 0.55 : 1;
-			const tone = 0.82 + ((row * 7919) % 13) / 100 + n(x, v) * 0.1;
-			const grain = Math.sin((v * 4 * 6 + n(x, v) * 2) * Math.PI) * 0.04 + fine(u, v) * 0.05;
-			return [Math.min(1, tone + grain) * line, line < 1 ? 0 : 0.6 + grain];
+			const rows = 4;
+			const row = Math.floor(v * rows);
+			const y = v * rows - row;
+			const x = (u + row * 0.37) % 1;
+			const seam = Math.min(y, 1 - y) < 0.025 || Math.min(x, 1 - x) < 0.006;
+			const tone = [0.9, 0.82, 0.94, 0.86][row];
+			const g = broad(x, v) * 0.6 + fine(x, v) * 0.4;
+			return seam ? [0.6, 0] : [tone + (g - 0.5) * 0.18, 0.6 + g * 0.3];
 		};
 	},
 	brick: () => {

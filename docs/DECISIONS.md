@@ -8,3 +8,10 @@ Each entry says what was chosen, why, and what was actually read or measured.
 - **npm and `package-lock.json`, not Bun.** `scripts/cloud-setup.sh` and the brief both use npm. Two lock files would drift apart, so `bun.lock` is gone.
 - **Playwright is pinned to 1.63.0.** That version matches the Chromium already on the cloud machine, so nothing extra is downloaded there. Source: `require('playwright/package.json').version`.
 - **placeview's Linux run needed only the lint fix.** Export and render passed unchanged on Linux with software WebGL.
+
+## Look
+
+- **Light is fitted to two Studio screenshots.** Sun, ambient and sky strength are three constants at the top of `web/render.js`. The curve leaves values below 0.6 alone and rolls off above, because Studio showed mid tones as authored. Source: pixel samples in `docs/LOOK-MATCH.md`.
+- **Sun direction uses the bus game's Studio measurement** (`games/the-bus-game/src/client/Road/Look.luau`, "Measured: z = sin(latitude - 23.5)").
+- **Second game: Cloudwright,** because it uses Roblox's built-in materials, as the kit does. Catalyst Isles is nearly all SmoothPlastic.
+- **Materials are projected from the nearest side, in studs,** on wedges and meshes, so grain keeps its real size on every shape.
