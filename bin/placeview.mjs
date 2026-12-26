@@ -81,7 +81,7 @@ async function loadPlaywright() {
 			return t();
 		} catch {}
 	}
-	console.error("placeview needs Playwright with Chromium: `bun add -d playwright && bunx playwright install chromium`.");
+	console.error("placeview needs Playwright with Chromium: `npm install && npx playwright install chromium`.");
 	process.exit(1);
 }
 

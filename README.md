@@ -30,11 +30,11 @@ Roblox Studio only runs on a desktop with a screen. An AI agent or build machine
 
 ## Install
 
-Needs Lune 0.11+, Node 20+ (or Bun), and Playwright's Chromium.
+Needs Lune 0.11+, Node 20+ and Playwright's Chromium.
 
 ```
-bun install                       # three.js
-bunx playwright install chromium  # if Playwright isn't installed already
+npm install                       # three.js and Playwright
+npx playwright install chromium   # the browser that draws the pictures
 node bin/placeview.mjs shot path/to/game.rbxl --run 20 --out pictures/
 ```
 

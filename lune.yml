@@ -1,0 +1,8 @@
+---
+# What Lune scripts can see: Luau's own library plus Lune's few globals. Roblox types come from @lune/roblox.
+base: luau
+name: lune
+globals:
+  warn:
+    args:
+      - type: "..."

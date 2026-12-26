@@ -1,18 +1,25 @@
 {
-  "name": "placeview",
-  "module": "index.ts",
+  "name": "roblox-asset-studio",
+  "version": "0.1.0",
+  "description": "Opens Roblox files in the browser and builds good-looking models from a description.",
   "type": "module",
   "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "placeview": "bin/placeview.mjs",
+    "asset-studio": "bin/studio.mjs"
+  },
   "scripts": {
-    "typecheck": "bun check"
-  },
-  "devDependencies": {
-    "@types/bun": "latest"
-  },
-  "peerDependencies": {
-    "typescript": "^7"
+    "start": "node bin/studio.mjs",
+    "check": "bash scripts/check.sh",
+    "check:render": "bash scripts/check.sh --render"
   },
   "dependencies": {
     "three": "0.170.0"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
   }
 }
