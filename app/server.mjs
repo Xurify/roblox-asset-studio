@@ -25,7 +25,7 @@ class HttpError extends Error {
 }
 
 let lune;
-function findLune() {
+export function findLune() {
 	if (lune) return lune;
 	const exe = process.platform === "win32" ? "lune.exe" : "lune";
 	for (const c of [process.env.PLACEVIEW_LUNE, "lune", path.join(os.homedir(), ".rokit", "bin", exe)])

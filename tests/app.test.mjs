@@ -14,7 +14,7 @@ import { flicker, floating } from "../app/inspect.js";
 import { liveClient } from "../app/live.js";
 import { TOOLS, applyTool, buildModel, emptyDoc, faults, readDoc } from "../app/recipe.js";
 import { listExamples, recordedClient } from "../app/recorded.js";
-import { createServer } from "../app/server.mjs";
+import { createServer, findLune } from "../app/server.mjs";
 import { partsOf, validate } from "../app/spec.js";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -164,7 +164,7 @@ describe("server", () => {
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "asset-studio-test-"));
 		try {
 			fs.writeFileSync(path.join(dir, "m.rbxm"), Buffer.from(await res.arrayBuffer()));
-			const r = spawnSync("lune", ["run", "lune/model", "read", path.join(dir, "m.rbxm"), path.join(dir, "m.json")], { cwd: root, encoding: "utf8" });
+			const r = spawnSync(findLune(), ["run", "lune/model", "read", path.join(dir, "m.rbxm"), path.join(dir, "m.json")], { cwd: root, encoding: "utf8" });
 			assert.equal(r.status, 0, r.stderr);
 			return JSON.parse(fs.readFileSync(path.join(dir, "m.json"), "utf8"));
 		} finally {

@@ -5,15 +5,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
-import { createServer } from "../app/server.mjs";
+import { createServer, findLune } from "../app/server.mjs";
 import { closeRenderer } from "../app/render.js";
 import { listExamples } from "../app/recorded.js";
 
 const root = path.resolve(import.meta.dirname, "..");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "asset-studio-page-"));
 const place = path.join(tmp, "village.rbxl");
-const lune = process.env.PLACEVIEW_LUNE || "lune";
-const made = spawnSync(lune, ["run", "tests/make-fixture", place], { cwd: root, encoding: "utf8" });
+const made = spawnSync(findLune(), ["run", "tests/make-fixture", place], { cwd: root, encoding: "utf8" });
 assert.equal(made.status, 0, made.stderr);
 
 const server = createServer({ examplePause: 0, env: {} });

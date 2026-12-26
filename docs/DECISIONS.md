@@ -15,3 +15,32 @@ Each entry says what was chosen, why, and what was actually read or measured.
 - **Sun direction uses the bus game's Studio measurement** (`games/the-bus-game/src/client/Road/Look.luau`, "Measured: z = sin(latitude - 23.5)").
 - **Second game: Cloudwright,** because it uses Roblox's built-in materials, as the kit does. Catalyst Isles is nearly all SmoothPlastic.
 - **Materials are projected from the nearest side, in studs,** on wedges and meshes, so grain keeps its real size on every shape.
+
+## Model format and kit
+
+- **The kit is JavaScript, in `app/kit/`, not Luau.** The server, the tests and the AI's tools are all Node, so a generator call needs no second process and a model redraws at once. Lune is used only to write and read Roblox files.
+- **A model is stored as a recipe of generator calls,** not as parts. It is small enough to send with every change, and a change can't disturb a piece it doesn't name. Each piece's random seed is its own id.
+- **CFrames in the spec are absolute,** as in Roblox, so export copies them and does no maths.
+- **The pivot is set twice.** `WorldPivotData` on the model, and `PivotOffset` on the primary part, which is what Studio reads once a primary part exists. This is from knowledge of the engine and isn't checked in Studio.
+- **Timber always lies along its own X.** Our wood grain runs that way, so posts and beams share one direction. Roblox's grain direction on tall parts wasn't measured.
+- **Signs use a SurfaceGui with a built-in font.** The brief's list has no text, but a bus stop without a name looked unfinished, and it needs no upload.
+- **Leaves are many small tumbled blocks,** not balls or a few big boxes. The first tries, with 8 big blocks a crown, looked like stacked crates.
+- **Faults are measured, not only looked for.** Pictures hide a lamp that hangs 0.1 studs off its beam. `app/inspect.js` found that in the market stall, and the AI gets the same list.
+- **6,000 parts is the ceiling.** The examples use about 600 to 1,400.
+
+## AI
+
+- **The Messages API through the official SDK, with a hand-written loop.** The loop has to put pictures between turns and run the same with a transcript, so the SDK's tool runner doesn't fit. Source: Anthropic's API reference for tool use, streaming and `claude-opus-5-6`.
+- **Effort is `medium`,** the starting point that reference gives for this model. It should be tuned once a key is available.
+- **If a safety check declines a harmless request, another Claude model answers it** in the same call (`fallbacks: "default"`).
+- **The conversation is only ever added to.** This model's thinking blocks are rejected if earlier messages change.
+- **A cut-off reply runs nothing,** because half a tool call can still look valid.
+- **The transcripts' second round fixes real faults.** Each first build was drawn and looked at, and its own mistakes became the correction: a sign hiding the lantern, a path running into the pond, a lamp touching nothing.
+
+## Server and page
+
+- **Localhost only, and only for its own page.** Requests with another host or origin are refused, so a website in another tab can't spend the key.
+- **Scripts in an opened place run only when asked.** They run in the fake engine, but it is still someone else's code.
+- **Models stand on a plain backdrop, places keep their own sky.** The light is the same as in Studio's template either way.
+- **Only the newest step is drawn while building,** at most one every 0.7 seconds, each as a cross-fade.
+- **The start screen shows the examples as pictures,** because an empty view looked cold.

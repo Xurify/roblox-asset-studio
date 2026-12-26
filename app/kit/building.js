@@ -11,7 +11,15 @@ function archPieces(m, w, y, z, depth, thick, color, material) {
 	}
 }
 
-export function windowUnit(m, { w, h, t = 0.8, arch = false, frame, trim, lit = false, shutters = "", box = false, age = 0, bloom = "#e2734f" }) {
+// The hole for an arch is square, so its two upper corners are filled with the wall's own stuff, set back a little.
+function spandrel(m, w, square, face, t, fill) {
+	if (!fill) return;
+	m.block("Wall", [w, w / 2, t - 0.62], [0, square + w / 4, face + 0.62 + (t - 0.62) / 2], fill.color, fill.material);
+	const c = w * 0.15;
+	for (const x of [-1, 1]) m.block("Wall", [c, c, t - 0.1], [x * (w / 2 - c / 2), square + w / 2 - c / 2, 0.03], fill.color, fill.material);
+}
+
+export function windowUnit(m, { w, h, t = 0.8, arch = false, frame, trim, lit = false, shutters = "", box = false, age = 0, bloom = "#e2734f", fill }) {
 	const f = 0.24;
 	const face = -t / 2;
 	const square = arch ? h - w / 2 : h;
@@ -25,12 +33,13 @@ export function windowUnit(m, { w, h, t = 0.8, arch = false, frame, trim, lit = 
 	m.block("Behind", [w, square, 0.28], [0, square / 2, zPane + 0.17], back, "SmoothPlastic");
 	const glass = m.block("Pane", [w - 0.06, square - 0.06, 0.1], [0, square / 2, zPane], pane, paneMat, undefined, glassExtra);
 	if (arch) {
+		spandrel(m, w, square, face, t, fill);
 		m.cylinder("Behind", w, 0.28, [0, square, zPane + 0.165], back, "SmoothPlastic", "z");
 		m.cylinder("Pane", w - 0.06, 0.08, [0, square, zPane], pane, paneMat, "z", glassExtra);
 	}
 	if (lit) m.light(glass, COLORS.glow, { kind: "SurfaceLight", face: "Front", range: 11, brightness: 0.9, angle: 110 });
 	for (const x of [-1, 1]) m.block("Jamb", [f, square, 0.42], [x * (w / 2 - f / 2 + 0.03), square / 2, face + 0.12], wood(), "Wood");
-	if (!arch) m.block("Head", [w + 0.7, 0.36, 0.5], [0, h + 0.16, face + 0.06], trim ? m.vary(trim, 0.04) : wood(0.94), trim ? "Slate" : "Wood");
+	if (!arch) m.block("Head", [w + 0.7, 0.36, 0.56], [0, h + 0.16, face + 0.06], trim ? m.vary(trim, 0.04) : wood(0.94), trim ? "Slate" : "Wood");
 	else archPieces(m, w - 0.02, square, face + 0.06, 0.5, 0.36, trim || frame, trim ? "Slate" : "Wood");
 	m.block("Sill", [w + 0.8, 0.26, 0.78], [0, -0.1, face - 0.06], trim ? m.vary(trim, 0.04) : wood(1.05), trim ? "Slate" : "Wood");
 	// Glazing bars
@@ -65,12 +74,17 @@ export function windowUnit(m, { w, h, t = 0.8, arch = false, frame, trim, lit = 
 	}
 }
 
-export function doorUnit(m, { w, h, t = 0.8, arch = false, color, frame, trim, glazed = false, age = 0, step = true }) {
+export function doorUnit(m, { w, h, t = 0.8, arch = false, color, frame, trim, glazed = false, age = 0, step = true, fill }) {
 	const face = -t / 2;
 	const square = arch ? h - w / 2 : h;
 	const z = face + 0.3;
 	m.block("Behind", [w, square, 0.12], [0, square / 2, z + 0.21], shade(color, 0.4), "SmoothPlastic");
-	const n = Math.max(3, Math.round(w / 0.75));
+	if (arch) {
+		spandrel(m, w, square, face, t, fill);
+		m.cylinder("Behind", w, 0.12, [0, square, z + 0.215], shade(color, 0.6), "Wood", "z");
+	}
+	// Narrower boards under an arch, so their tops follow the curve.
+	const n = Math.max(3, Math.round(w / (arch ? 0.42 : 0.75)));
 	for (let i = 0; i < n; i++) {
 		const x = -w / 2 + (w * (i + 0.5)) / n;
 		const far = Math.abs(x) + w / n / 2 - 0.05;
@@ -132,7 +146,7 @@ export function wallUnit(m, s) {
 		if (h < 1 || (last && x - w / 2 < last.x + last.width / 2 + 0.3)) notes.push(`left out a ${o.kind} at x ${o.x}: no room`);
 		else holes.push({ ...o, x, y, width: w, height: h });
 	}
-	const mat = { plaster: "Plaster", timber_frame: "Plaster", brick: "Brick", stone: "Cobblestone", planks: "Wood" }[s.finish];
+	const mat = s.material || { plaster: "Plaster", timber_frame: "Plaster", brick: "Brick", stone: "Cobblestone", planks: "Wood" }[s.finish];
 	if (s.finish === "planks") {
 		// Boards lap from the foot up; each course breaks around the openings.
 		const rows = Math.max(3, Math.round(s.height / 0.85));
@@ -225,9 +239,10 @@ export function wallUnit(m, s) {
 	}
 	for (const o of holes)
 		m.within([o.x, o.y, 0], [0, 0, 0], () => {
-			const trim = ["brick", "stone"].includes(s.finish) ? shade(stone, 1.15) : null;
-			if (o.kind === "door") doorUnit(m, { w: o.width, h: o.height, t, arch: o.arch, color: rgb(o.color || "#4f6f5c"), frame, trim, glazed: o.glazed, age: s.age });
-			else if (o.kind === "window") windowUnit(m, { w: o.width, h: o.height, t, arch: o.arch, frame: rgb(o.color || "#efe6d2"), trim, lit: o.lit, shutters: o.shutters, box: o.flower_box, age: s.age });
+			const fill = { color: s.finish === "planks" ? shade(color, 0.72) : color, material: s.finish === "planks" ? "WoodPlanks" : mat };
+			const trim = s.stone_trim || ["brick", "stone"].includes(s.finish) ? shade(stone, 1.15) : null;
+			if (o.kind === "door") doorUnit(m, { w: o.width, h: o.height, t, arch: o.arch, color: rgb(o.color || "#4f6f5c"), frame, trim, glazed: o.glazed, age: s.age, fill });
+			else if (o.kind === "window") windowUnit(m, { w: o.width, h: o.height, t, arch: o.arch, frame: rgb(o.color || "#efe6d2"), trim, lit: o.lit, shutters: o.shutters, box: o.flower_box, age: s.age, fill });
 		});
 	return notes;
 }
@@ -594,10 +609,10 @@ export const tower = {
 		drum(m, "Cornice", s.top_radius + 0.1, s.top_radius + 0.8, s.height - 0.9, 0.9, sides, 0.8, mix(rgb(s.color), COLORS.stone, 0.4), "Slate", { vary: 0.04 });
 		// A porch block carries the flat door on the round wall.
 		const dw = Math.min(3.6, s.radius * 0.8);
-		m.within([0, 0, -s.radius - 0.2], [0, 0, 0], () => {
-			m.block("Porch", [dw + 1.7, 8, 1.9], [0, 4, 0.61], rgb(s.color), mat);
-			m.block("Porch cap", [dw + 2.3, 0.4, 2.6], [0, 8.1, 0.35], m.vary(COLORS.stone, 0.04), "Slate");
-			m.within([0, 0, 0], [0, 0, 0], () => doorUnit(m, { w: dw, h: 6.8, t: 1.3, arch: true, color: rgb(s.door_color), frame: COLORS.darkWood, trim: shade(COLORS.stone, 1.1), age: s.age }));
+		m.within([0, 0, -s.radius - 0.85], [0, 0, 0], () => {
+			m.block("Porch", [dw + 1.6, 7.9, 1.7], [0, 3.95, 1.4], rgb(s.color), mat);
+			wallUnit(m, { width: dw + 1.7, height: 8, thickness: 1.3, finish: "plaster", material: mat, stone_trim: true, color: s.color, trim_color: "#5b4030", plinth: false, age: s.age, moss: 0, openings: [{ kind: "door", x: 0, y: 0, width: dw, height: 6.8, arch: true, color: s.door_color }] });
+			m.block("Porch cap", [dw + 2.3, 0.4, 3.2], [0, 8.1, 0.7], m.vary(COLORS.stone, 0.04), "Slate");
 		});
 		for (let i = 0; i < s.windows; i++) {
 			const y = s.height * (0.4 + (0.46 * i) / Math.max(1, s.windows - 1 || 1));
@@ -636,7 +651,7 @@ export const lantern_room = {
 			});
 		for (let i = 0; i < n; i++) m.within([0, 0, 0], [0, ((i + 0.5) * 360) / n, 0], () => m.block("Mullion", [0.24, h - 0.42, 0.28], [0, 0.42 + (h - 0.42) / 2, -s.radius / Math.cos(Math.PI / n) + 0.1], iron, "Metal"));
 		m.cylinder("Pedestal", s.radius * 0.7, 1.6, [0, 1.2, 0], iron, "Metal");
-		const lens = m.cylinder("Lens", s.radius * 0.85, h * 0.42, [0, 2 + h * 0.21, 0], rgb(s.light_color), "Neon");
+		const lens = m.cylinder("Lens", s.radius * 0.85, h * 0.42, [0, 2 + h * 0.21, 0], mix(rgb(s.light_color), [232, 160, 70], 0.4), "Neon");
 		m.light(lens, rgb(s.light_color), { range: 46, brightness: 2.4 });
 		for (const k of [0, 0.5, 1]) m.cylinder("Lens ring", s.radius * 0.94, 0.16, [0, 2 + h * 0.42 * k, 0], iron, "Metal");
 		const c = rgb(s.color);

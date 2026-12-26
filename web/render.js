@@ -880,18 +880,21 @@ export class Viewer {
 			focus = view.reach ? new THREE.Vector3(...view.look) : cam.position.clone().addScaledVector(look, Math.min(dist, 200) * 0.6);
 			reach = view.reach || Math.min(400, Math.max(60, dist * 1.2));
 		}
-		// Overviews are seen from far further away than a player ever is: thin the fog for them.
-		const fog = this.scene.fog;
-		if (fog && fog.isFogExp2) {
-			this.fogDensity ??= fog.density;
-			fog.density = view.top ? 0 : view.name === "overview" ? this.fogDensity * 0.35 : this.fogDensity;
-		}
+		this.thinFog(view.top ? 0 : view.name === "overview" ? 0.35 : 1);
 		this.aim(focus, reach);
 		if (this.skybox) this.skybox.position.copy(cam.position);
 		const pass = this.composer.passes[0];
 		pass.camera = cam;
 		this.composer.render();
 		return this.renderer.domElement;
+	}
+
+	// Overviews are seen from much further away than a player ever is, so they get less fog.
+	thinFog(share = 0.35) {
+		const fog = this.scene.fog;
+		if (!fog?.isFogExp2) return;
+		this.fogDensity ??= fog.density;
+		fog.density = this.fogDensity * share;
 	}
 
 	// Points the sun's shadow box, and the few part lights we can afford, at what is being looked at.

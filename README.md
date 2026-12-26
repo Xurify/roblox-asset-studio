@@ -1,6 +1,82 @@
+# Roblox Asset Studio
+
+Describe a model and get one built from Roblox parts, with nothing to upload. Refine it in words, turn it around in the browser, and download a `.rbxm` for Studio. It also opens `.rbxl` places and `.rbxm` models.
+
+![A cottage built from a description, then changed to autumn](docs/pictures/page/desktop.jpg)
+
+## How to run
+
+You need Node 20+ and [Lune](https://lune-org.github.io/docs) 0.11+.
+
+```
+npm install
+npx playwright install chromium      # the browser that takes the AI's pictures
+export ANTHROPIC_API_KEY=...         # optional, see below
+node bin/studio.mjs                  # prints the address, usually http://localhost:4173
+```
+
+Without a key, five recorded examples still build, change and download. With a key, you can describe anything. Each build sends Claude your words, the tool list and up to two rounds of four pictures, billed to your key.
+
+| Setting | Meaning |
+|---|---|
+| `ANTHROPIC_API_KEY` | Your Claude API key. It is only read from the environment |
+| `ASSET_STUDIO_MODEL` | The Claude model, `claude-opus-5-6` by default. That model needs 30-day data retention on the API account |
+| `ASSET_STUDIO_EFFORT` | `low` to `max`, `medium` by default |
+| `--port N` | Another port |
+
+The server listens on this machine only.
+
+**Opening a place.** Many games build their world from code, so the saved file is nearly empty. The page then offers **Run its scripts**, which plays the place for 12 simulated seconds and starts the view behind the player.
+
+## How it builds
+
+1. The AI calls **generators** such as `room`, `roof`, `tree` and `bench`. Each one already has the trim, uneven color and proportions, so the AI composes and doesn't stack blocks.
+2. The calls are kept as a **recipe** (`app/recipe.js`). The same recipe always makes the same parts, and a change edits only the pieces it names.
+3. When the AI stops, it gets pictures from four sides and a measured list of faults: pieces that float, and faces that would flicker. It fixes them, for two rounds at most.
+4. Lune writes the parts to `.rbxm`, anchored, with a primary part and a pivot at the model's foot.
+
+![Every generator](docs/pictures/kit/sheet.jpg)
+
+`http://localhost:4173/kit` draws this sheet live.
+
+## How to add a generator
+
+1. Write it in `app/kit/plants.js`, `building.js` or `props.js`:
+
+   ```js
+   export const stool = {
+   	about: "A three-legged stool. The AI reads this line to decide when to use it.",
+   	settings: {
+   		height: { type: "number", min: 1, max: 4, default: 1.9, about: "studs to the seat" },
+   		color: { type: "color", default: "#9a6d47" },
+   	},
+   	make(m, s) {
+   		const wood = rgb(s.color);
+   		m.cylinder("Seat", 1.6, 0.25, [0, s.height, 0], m.vary(wood, 0.06), "Wood");
+   		for (let i = 0; i < 3; i++)
+   			m.within([0, 0, 0], [0, i * 120, 0], () => m.beam("Leg", [0, 0, -0.8], [0, s.height, -0.4], 0.2, 0.2, m.vary(wood, 0.08), "Wood"));
+   	},
+   };
+   ```
+
+   It stands on y = 0 and faces -Z. `m` is the workbench in `app/kit/maker.js`. Take every random number from `m`, so the same seed gives the same parts.
+2. Add its name to `KIT` in `app/kit/index.js`. The AI's tool, the checks on its settings and the tests follow from that.
+3. Add two or three settings to `SHEET` in `app/kit/sheet.js` and look at `/kit`. The figure is 5 studs tall.
+4. Run `bash scripts/check.sh`. It fails if anything on the sheet floats.
+
+## What it can't do
+
+- **It hasn't talked to Claude yet.** No key was available while it was built. The request is tested against a stand-in, and the recorded examples were written by hand.
+- **It hasn't been opened in Studio yet.** The files read back correctly in Lune. The look was matched to Studio screenshots of two games ([docs/LOOK-MATCH.md](docs/LOOK-MATCH.md)), but material patterns are stand-ins.
+- **Parts only.** No meshes, scripts, sound, animation or characters. Vehicles, animals and furniture without a generator come out plain, because the AI has to use bare parts.
+- **Opened files can't be changed,** only viewed.
+- **Versions last as long as the page.** Reloading clears them, so download what you want to keep.
+
+---
+
 # placeview
 
-See what a Roblox place looks like without Roblox Studio. It runs on Windows, macOS and Linux, including cloud machines and CI.
+The command line the app grew from. See what a Roblox place looks like without Roblox Studio. It runs on Windows, macOS and Linux, including cloud machines and CI.
 
 ```
 placeview shot  game.rbxl --run 20            # pictures: game camera, overview, map, player view, contact sheet
@@ -30,11 +106,9 @@ Roblox Studio only runs on a desktop with a screen. An AI agent or build machine
 
 ## Install
 
-Needs Lune 0.11+, Node 20+ and Playwright's Chromium.
+As above. Then:
 
 ```
-npm install                       # three.js and Playwright
-npx playwright install chromium   # the browser that draws the pictures
 node bin/placeview.mjs shot path/to/game.rbxl --run 20 --out pictures/
 ```
 
@@ -68,6 +142,7 @@ Settings: `PLACEVIEW_LUNE` points at a Lune binary. `PLACEVIEW_PLAYWRIGHT` point
 ## Checks
 
 ```
-bash scripts/check.sh           # stylua, selene, Lune specs
-bash scripts/check.sh --render  # plus an end-to-end render of a test place
+bash scripts/check.sh           # format, lint, Lune specs, and the app: kit, build loop, server, .rbxm round trips
+bash scripts/check.sh --render  # plus a test place and the whole page in Chromium, at 1440x900 and 390x844
+node scripts/pictures.mjs       # redraws docs/pictures; add kit, examples or page to redraw only that
 ```

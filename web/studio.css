@@ -1,6 +1,6 @@
 /* The page color is what the renderer's backdrop comes out as, so the model stands in the page and not in a box. */
 :root {
-	--page: #e5e3dc;
+	--page: #e4e3de;
 	--card: #f6f4ef;
 	--ink: #2b2723;
 	--soft: #5f584f;
@@ -143,6 +143,15 @@ main > * {
 }
 #status:empty {
 	display: none;
+}
+/* A place fills the window with its own colors, so words over it need something to stand on. */
+.place #about,
+.place #status,
+.place #note {
+	width: fit-content;
+	padding: 6px 12px;
+	border-radius: 11px;
+	background: var(--card);
 }
 #status.bad {
 	color: var(--warn);

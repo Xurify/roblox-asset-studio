@@ -65,7 +65,10 @@ function frame() {
 	const { top, bottom } = freeSpace();
 	const cam = viewer.camera;
 	const views = shown.backdrop ? viewer.modelViews() : viewer.views();
-	const v = views.find((x) => x.name === (shown.backdrop ? "left" : "overview"));
+	// A place whose scripts ran has a player in it: start behind them, where the game is meant to be seen from.
+	const from = shown.backdrop ? "left" : shown.simulated && shown.avatars?.length ? "player" : "overview";
+	const v = views.find((x) => x.name === from);
+	if (from === "overview") viewer.thinFog();
 	cam.fov = v.fov;
 	cam.aspect = innerWidth / innerHeight;
 	cam.up.set(0, 1, 0);
@@ -79,7 +82,7 @@ function frame() {
 	cam.lookAt(look);
 	const size = cam.position.distanceTo(look);
 	controls.minDistance = size * 0.08;
-	controls.maxDistance = size * 4;
+	controls.maxDistance = shown.backdrop ? size * 4 : 6000;
 	viewer.aim(look, v.reach || Math.min(400, Math.max(60, size)));
 	framed = true;
 	dirty = true;
@@ -134,6 +137,7 @@ function refresh() {
 	const m = model();
 	const busy = Boolean(job);
 	document.body.dataset.state = busy ? "working" : "ready";
+	document.body.classList.toggle("place", Boolean(opened) && !opened.isModel);
 	$("title").textContent = opened?.name || m?.doc.name || "Asset Studio";
 	document.title = opened || m ? `${$("title").textContent} – Asset Studio` : "Asset Studio";
 	$("facts").textContent = opened ? opened.facts : m ? count(m.parts) : "";
@@ -303,7 +307,7 @@ async function openFile(file, run = 0) {
 		const bin = r.bin ? await (await fetch(r.bin)).arrayBuffer() : null;
 		// A model file has no light of its own, so it gets a new place's.
 		if (r.isModel) Object.assign(r.scene, TEMPLATE, { backdrop: BACKDROP });
-		opened = { file, name: r.name, bin, facts: count(r.parts), scripts: !run && !r.isModel && r.scripts > 0 };
+		opened = { file, name: r.name, bin, facts: count(r.parts), isModel: r.isModel, scripts: !run && !r.isModel && r.scripts > 0 };
 		versions = [];
 		current = -1;
 		job = null;
