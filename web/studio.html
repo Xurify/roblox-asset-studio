@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<title>Asset Studio</title>
+		<link rel="stylesheet" href="/web/studio.css" />
+		<script type="importmap">
+			{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }
+		</script>
+	</head>
+	<body data-state="loading">
+		<canvas id="view" tabindex="0" aria-label="3D view. Drag to turn, scroll or pinch to zoom."></canvas>
+		<canvas id="fade" aria-hidden="true"></canvas>
+
+		<header>
+			<div id="about">
+				<h1 id="title">Asset Studio</h1>
+				<p id="facts"></p>
+			</div>
+			<div id="actions">
+				<button type="button" id="new" class="quiet" hidden>New</button>
+				<button type="button" id="open" class="quiet">Open file</button>
+				<button type="button" id="download" class="strong" hidden>Download .rbxm</button>
+				<input type="file" id="file" accept=".rbxl,.rbxm,.rbxlx,.rbxmx" hidden />
+			</div>
+		</header>
+
+		<nav aria-label="Versions" id="versions" hidden>
+			<ol id="history"></ol>
+		</nav>
+
+		<div id="gallery" role="group" aria-label="Examples" hidden></div>
+
+		<main>
+			<p id="status" role="status"></p>
+			<p id="note" hidden></p>
+			<div id="chips"></div>
+			<form id="form">
+				<label for="prompt" id="ask">Describe a model</label>
+				<div id="line">
+					<textarea id="prompt" rows="1" maxlength="2000" placeholder="a cozy wooden bus stop with a lamp"></textarea>
+					<button type="submit" id="go" class="strong">Build</button>
+					<button type="button" id="stop" class="quiet" hidden>Stop</button>
+				</div>
+			</form>
+		</main>
+		<script type="module" src="/web/studio.js"></script>
+	</body>
+</html>

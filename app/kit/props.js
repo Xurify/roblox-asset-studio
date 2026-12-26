@@ -427,11 +427,14 @@ const GOODS = {
 function heap(m, kind, w, d, y) {
 	const colors = GOODS[kind].map(rgb);
 	const size = { bread: 0.6, pumpkins: 0.95, greens: 0.72 }[kind] || 0.52;
-	const nx = Math.max(1, Math.floor(w / (size * 0.96)));
+	const nx = Math.max(1, Math.floor(w / (size * (kind === "bread" ? 1.6 : 0.96))));
 	const nz = Math.max(1, Math.floor(d / (size * 0.96)));
 	const one = (x, h, z) => {
 		const c = m.vary(m.pick(colors), 0.05);
-		if (kind === "bread") m.block("Loaf", [size * 1.5, size * 0.62, size * 0.8], [x, h, z], c, "Sandstone", [0, m.range(-20, 20), 0]);
+		if (kind === "bread") {
+			m.block("Loaf", [size * 1.42, size * 0.6, size * 0.78], [x, h - 0.07, z], c, "Sand", [0, m.range(-7, 7), 0]);
+			m.block("Crust", [size * 1.2, size * 0.3, size * 0.56], [x, h + 0.13, z], shade(c, 1.14), "Sand", [0, m.range(-7, 7), 0]);
+		}
 		else if (kind === "greens") {
 			m.block("Leaves", [size, size * 0.8, size], [x, h, z], c, "LeafyGrass", [m.range(-20, 20), m.range(0, 90), m.range(-20, 20)]);
 			m.block("Leaves", [size * 0.7, size * 0.9, size * 0.7], [x, h + 0.05, z], shade(c, 1.12), "LeafyGrass", [m.range(-20, 20), m.range(0, 90), m.range(-20, 20)]);

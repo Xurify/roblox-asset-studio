@@ -661,7 +661,7 @@ export class Viewer {
 		const lightDir = night ? sunDir.clone().negate() : sunDir;
 		if (night) sun.color.set(0x8ea6d8);
 		sun.castShadow = L.shadows !== false;
-		sun.shadow.mapSize.set(4096, 4096);
+		sun.shadow.mapSize.setScalar(this.shadowSize || 4096);
 		sun.shadow.bias = -0.0004;
 		sun.shadow.normalBias = 0.04;
 		sun.shadow.radius = 2 + (L.softness ?? 0.2) * 6;
@@ -919,12 +919,13 @@ window.placeview = {
 		window.viewer.setSize(width, height);
 		return window.viewer.shot(view).toDataURL("image/jpeg", quality);
 	},
-	async load(data, width, height, binUrl) {
+	async load(data, width, height, binUrl, shadowSize) {
 		const canvas = document.getElementById("view");
 		canvas.width = width;
 		canvas.height = height;
 		window.viewer ||= new Viewer(canvas, width, height);
 		const viewer = window.viewer;
+		viewer.shadowSize = shadowSize;
 		const bin = binUrl ? await (await fetch(binUrl)).arrayBuffer() : null;
 		const stats = viewer.load(data, bin);
 		return { stats, views: data.backdrop ? viewer.modelViews() : viewer.views() };

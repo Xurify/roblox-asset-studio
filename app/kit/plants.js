@@ -8,14 +8,16 @@ const BLOOMS = ["#e9a7b4", "#f3d36b", "#f2efe6", "#c98bc4", "#e2734f"].map(rgb);
 function crown(m, center, [rx, ry, rz], color, count, material = "LeafyGrass") {
 	m.block("Leaves", [rx * 1.3, ry * 1.25, rz * 1.3], center, shade(color, 0.72), material, [m.range(-12, 12), m.range(0, 90), m.range(-12, 12)]);
 	m.block("Leaves", [rx * 1.25, ry * 1.2, rz * 1.25], center, shade(color, 0.76), material, [m.range(25, 40), m.range(0, 90), m.range(25, 40)]);
-	const n = Math.round(count * 2.6);
+	// Leaves stay leaf-sized: a bigger crown gets more of them, not bigger ones.
+	const more = Math.min(2.6, Math.max(1, Math.max(rx, rz) / 2.6));
+	const n = Math.round(count * 2.6 * more);
 	for (let i = 0; i < n; i++) {
 		// Golden-angle steps spread the clumps evenly without a visible pattern.
 		const y = 1 - (2 * (i + 0.5)) / n;
 		const ring = Math.sqrt(1 - y * y);
 		const turn = i * 2.39996 + m.range(-0.25, 0.25);
 		const at = add(center, [Math.cos(turn) * ring * rx * 0.8, y * ry * 0.76, Math.sin(turn) * ring * rz * 0.8]);
-		const s = m.range(0.42, 0.62);
+		const s = m.range(0.42, 0.62) / Math.sqrt(more) + (more - 1) * 0.03;
 		const light = 0.82 + (y + 1) * 0.16;
 		m.block("Leaves", [rx * s, ry * s, rz * s], at, m.vary(shade(color, light), 0.05), material, [m.range(-45, 45), m.range(0, 90), m.range(-45, 45)]);
 	}
@@ -216,12 +218,14 @@ export const flowers = {
 		for (let i = 0; i < n; i++) {
 			const at = [m.range(-0.5, 0.5) * s.width, 0, m.range(-0.5, 0.5) * s.depth];
 			const h = m.range(0.5, 1.25);
-			for (let k = 0; k < 2; k++)
-				m.within(at, [0, m.range(0, 360), 0], () => m.wedge("Blade", [0.09, h * m.range(0.7, 1), 0.3], [k * 0.08, h * 0.36, 0], m.vary(rgb("#6f9443"), 0.12), "Grass", [m.range(-12, 12), 0, m.range(-14, 14)], { castShadow: false }));
+			for (let k = 0; k < 2; k++) {
+				const tall = h * m.range(0.7, 1);
+				m.within(at, [0, m.range(0, 360), 0], () => m.wedge("Blade", [0.09, tall, 0.3], [k * 0.08, tall / 2 - 0.1, 0], m.vary(rgb("#6f9443"), 0.12), "Grass", [m.range(-12, 12), 0, m.range(-14, 14)], { castShadow: false }));
+			}
 			if (m.rand() > s.blooms) continue;
 			const c = s.color ? rgb(s.color) : m.pick(BLOOMS);
 			const top = h + m.range(0.1, 0.5);
-			m.rod("Stem", [at[0], -0.05, at[2]], [at[0] + 0.05, top, at[2]], 0.08, rgb("#5d7f3a"), "Grass");
+			m.rod("Stem", [at[0], -0.1, at[2]], [at[0] + 0.05, top, at[2]], 0.08, rgb("#5d7f3a"), "Grass");
 			m.within([at[0] + 0.05, top, at[2]], [m.range(-20, 20), m.range(0, 90), m.range(-20, 20)], () => {
 				m.block("Petals", [0.42, 0.1, 0.42], [0, 0, 0], m.vary(c, 0.07), "SmoothPlastic");
 				m.block("Petals", [0.4, 0.08, 0.4], [0, 0.03, 0], m.vary(shade(c, 1.06), 0.05), "SmoothPlastic", [0, 45, 0]);
@@ -314,15 +318,15 @@ export const rock = {
 			const r = i ? s.size * 0.5 + w * 0.32 : 0;
 			const tone = m.vary(c, 0.05);
 			m.within([Math.cos(a) * r, 0, Math.sin(a) * r], [0, m.range(0, 360), 0], () => {
-				const h = w * m.range(0.46, 0.62);
+				const h = w * m.range(0.44, 0.54);
 				// Blocks turned through each other: each one lends a few facets to the boulder.
 				const turns = 5;
 				const tip = 10 + s.roughness * 18;
 				for (let q = 0; q < turns; q++) {
 					const k = m.near(0.05 + s.roughness * 0.09);
-					m.block("Rock", [w * 0.86 * k, h * m.range(0.72, 0.95), w * 0.52 * k], [m.range(-0.04, 0.04) * w, h * 0.34, m.range(-0.04, 0.04) * w], m.vary(shade(tone, m.range(0.94, 1.05)), 0.03), "Slate", [m.range(-tip, tip), (q * 180) / turns + m.range(-10, 10), m.range(-tip, tip)]);
+					m.block("Rock", [w * 0.86 * k, h * m.range(0.95, 1.15), w * 0.56 * k], [m.range(-0.04, 0.04) * w, h * 0.24, m.range(-0.04, 0.04) * w], m.vary(shade(tone, m.range(0.94, 1.05)), 0.03), "Slate", [m.range(-tip, tip), (q * 180) / turns + m.range(-10, 10), m.range(-tip, tip)]);
 				}
-				const top = m.block("Rock", [w * 0.5, h * 0.5, w * 0.46], [0, h * 0.62, 0], m.vary(shade(tone, 1.06), 0.03), "Slate", [m.range(-7, 7), m.range(0, 90), m.range(-7, 7)]);
+				const top = m.block("Rock", [w * 0.52, h * 0.5, w * 0.48], [0, h * 0.55, 0], m.vary(shade(tone, 1.06), 0.03), "Slate", [m.range(-7, 7), m.range(0, 90), m.range(-7, 7)]);
 				for (let k = 0; k < Math.round(s.moss * 9); k++) {
 					const local = [m.range(-0.42, 0.42) * top.size[0], top.size[1] / 2 + 0.01 + k * 0.004, m.range(-0.42, 0.42) * top.size[2]];
 					const at = [0, 1, 2].map((q) => top.cf[q] + top.cf[3 + q * 3] * local[0] + top.cf[4 + q * 3] * local[1] + top.cf[5 + q * 3] * local[2]);

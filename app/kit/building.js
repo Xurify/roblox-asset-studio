@@ -22,10 +22,10 @@ export function windowUnit(m, { w, h, t = 0.8, arch = false, frame, trim, lit = 
 	const zPane = face + 0.34;
 	const back = lit ? shade(rgb("#8a5a34"), 1) : rgb("#3b4247");
 	// A dark or warm board behind the glass, so a window never looks through an empty shell.
-	m.block("Behind", [w, square, 0.1], [0, square / 2, zPane + 0.26], back, "SmoothPlastic");
+	m.block("Behind", [w, square, 0.28], [0, square / 2, zPane + 0.17], back, "SmoothPlastic");
 	const glass = m.block("Pane", [w - 0.06, square - 0.06, 0.1], [0, square / 2, zPane], pane, paneMat, undefined, glassExtra);
 	if (arch) {
-		m.cylinder("Behind", w, 0.1, [0, square, zPane + 0.25], back, "SmoothPlastic", "z");
+		m.cylinder("Behind", w, 0.28, [0, square, zPane + 0.165], back, "SmoothPlastic", "z");
 		m.cylinder("Pane", w - 0.06, 0.08, [0, square, zPane], pane, paneMat, "z", glassExtra);
 	}
 	if (lit) m.light(glass, COLORS.glow, { kind: "SurfaceLight", face: "Front", range: 11, brightness: 0.9, angle: 110 });
@@ -200,7 +200,7 @@ export function wallUnit(m, s) {
 			if (used[k] === undefined || k === i) continue;
 			const [a, b] = [used[i], used[k]];
 			const clear = holes.every((o) => Math.abs((a + b) / 2 - o.x) > o.width * (o.shutters ? 1.2 : 0.5) + Math.abs(a - b) / 2);
-			if (Math.abs(a - b) > 1.6 && clear) m.beam("Brace", [a, s.height - 0.6, z + 0.03], [b, 1.4, z + 0.03], 0.24, 0.42, aged(m, frame, s.age), "Wood");
+			if (Math.abs(a - b) > 1.6 && clear) m.beam("Brace", [a, s.height - 0.6, z + 0.03], [b, 1.4, z + 0.03], 0.22, 0.42, aged(m, frame, s.age), "Wood");
 		}
 	}
 	if (s.finish === "stone" || s.finish === "brick") {
@@ -387,7 +387,7 @@ function slope(m, long, kind, color, age, moss, span) {
 		const k = m.rand() ** 1.7 * 0.92 + 0.02;
 		const [a, b] = span(k);
 		const s = m.range(0.6, 1.5);
-		m.block("Moss", [s, 0.24, s * m.range(0.5, 0.8)], [m.range(a + 0.5, b - 0.5), 0.24 + r.thick * 1.25, k * long], m.vary(COLORS.moss, 0.13), "LeafyGrass", [lift, m.range(-30, 30), 0]);
+		m.block("Moss", [s, 0.24, s * m.range(0.5, 0.8)], [m.range(a + 0.5, b - 0.5), 0.2 + r.thick * 1.08, k * long], m.vary(COLORS.moss, 0.13), "LeafyGrass", [lift, m.range(-30, 30), 0]);
 	}
 }
 
@@ -471,7 +471,7 @@ export const roof = {
 					const z = x * (s.width / 2 + 0.02);
 					m.block("Collar", [0.26, 0.42, s.depth * 0.5], [z, inner * 0.42, 0], wood(), "Wood");
 					m.block("King post", [0.24, inner * 0.92, 0.42], [z, inner * 0.46, 0], wood(), "Wood");
-					m.block("Tie", [0.3, 0.44, s.depth], [z, 0.12, 0], wood(), "Wood");
+					m.block("Tie", [0.3, 0.44, s.depth + 0.12], [z, 0.12, 0], wood(), "Wood");
 				}
 			return;
 		}
