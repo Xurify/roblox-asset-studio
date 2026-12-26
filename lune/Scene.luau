@@ -129,6 +129,12 @@ function Scene.build(game, options)
 	}
 	local meshIndex = {}
 	local stats = scene.stats
+	stats.scripts = 0
+	for _, d in game:GetDescendants() do
+		if d.ClassName == "Script" or d.ClassName == "LocalScript" then
+			stats.scripts += 1
+		end
+	end
 
 	local function placeholder(why)
 		stats.placeholders[why] = (stats.placeholders[why] or 0) + 1

@@ -17,6 +17,7 @@
     "check:render": "bash scripts/check.sh --render"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "three": "0.170.0"
   },
   "devDependencies": {

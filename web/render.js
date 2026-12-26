@@ -100,7 +100,13 @@ function cornerWedgeGeometry(sx, sy, sz, tile) {
 
 function triangles(v, tris, tile) {
 	const pos = [];
-	for (const t of tris) for (const i of t) pos.push(...v[i]);
+	// Every shape here is convex around its middle, so a triangle facing the middle is wound backwards.
+	const mid = [0, 1, 2].map((k) => v.reduce((s, p) => s + p[k], 0) / v.length);
+	for (const t of tris) {
+		const [a, b, c] = t.map((i) => new THREE.Vector3(...v[i]));
+		const out = b.clone().sub(a).cross(c.clone().sub(a)).dot(a.clone().sub(new THREE.Vector3(...mid)));
+		for (const i of out < 0 ? [t[0], t[2], t[1]] : t) pos.push(...v[i]);
+	}
 	const g = new THREE.BufferGeometry();
 	g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
 	// Flat shading: each triangle has its own corners, so computed normals are already per face.
@@ -143,6 +149,9 @@ function sphereGeometry(d, tile) {
 function cylinderGeometry(len, d, tile, alongX) {
 	const g = new THREE.CylinderGeometry(d / 2, d / 2, len, 32, 1);
 	scaleUV(g, (Math.PI * d) / tile, len / tile);
+	// Grain runs along u, and along a log rather than round it. The flat ends keep their own mapping.
+	const uv = g.attributes.uv;
+	for (let i = 0; i < 66; i++) uv.setXY(i, uv.getY(i), uv.getX(i));
 	if (alongX) g.rotateZ(-Math.PI / 2);
 	return g;
 }
@@ -275,6 +284,7 @@ function materialFor(part, opts = {}) {
 		mat.opacity = def.force ? 0.4 : opacity;
 		mat.depthWrite = false;
 	}
+	mat.userData.key = key;
 	materialCache.set(key, mat);
 	return mat;
 }
@@ -462,7 +472,35 @@ export class Viewer {
 		this.stats = {};
 	}
 
+	setSize(width, height, ratio = 1) {
+		this.width = width;
+		this.height = height;
+		this.renderer.setPixelRatio(ratio);
+		this.renderer.setSize(width, height, false);
+		if (this.composer) {
+			this.composer.setPixelRatio(ratio);
+			this.composer.setSize(width, height);
+		}
+		this.camera.aspect = width / height;
+		this.camera.updateProjectionMatrix();
+	}
+
+	// Frees what the last scene held on the graphics card; the page swaps models many times.
+	clear() {
+		this.scene.traverse((o) => {
+			o.geometry?.dispose();
+			if (o.isLight) o.dispose?.();
+			for (const m of [o.material].flat()) if (m && (o.isLight || !materialCache.has(m.userData.key))) m.dispose();
+		});
+		this.scene.environment?.dispose();
+		this.composer?.passes.forEach((p) => p.dispose?.());
+		this.composer?.dispose();
+		this.composer = this.skybox = this.fogDensity = undefined;
+		this.scene = new THREE.Scene();
+	}
+
 	load(data, bin) {
+		this.clear();
 		// Lune writes an empty Lua table as {}, so every list may arrive as an object.
 		const list = (x) => (Array.isArray(x) ? x : Object.values(x || {}));
 		for (const k of ["parts", "meshes", "lights", "terrain", "texts", "spawns", "avatars", "images"])
@@ -608,10 +646,9 @@ export class Viewer {
 			scene.add(this.skybox);
 			skyScene.add(makeSkybox(faces, this.textures, 50));
 		} else {
-			const sky = makeSky(sunDir, atm, night);
-			scene.add(sky);
-			this.sky = sky;
 			skyScene.add(makeSky(sunDir, atm, night));
+			if (data.backdrop) scene.background = srgb(data.backdrop);
+			else scene.add(makeSky(sunDir, atm, night));
 		}
 		scene.environment = pmrem.fromScene(skyScene, 0.04).texture;
 		scene.environmentIntensity = night ? 0.1 : 0.08 + (L.diffuse || 0) * SKY_LIGHT;
@@ -647,6 +684,18 @@ export class Viewer {
 			scene.fog = new THREE.Fog(srgb(L.fogColor || [0.75, 0.75, 0.75]), L.fogStart || 0, L.fogEnd);
 		}
 
+		if (data.backdrop) {
+			// A model stands on nothing but its own shadow.
+			scene.fog = null;
+			let foot = Infinity;
+			for (const p of data.parts) foot = Math.min(foot, p.cf[1] - [6, 7, 8].reduce((q, i, k) => q + (Math.abs(p.cf[i]) * p.s[k]) / 2, 0));
+			const catcher = new THREE.Mesh(new THREE.CircleGeometry(3000, 48), new THREE.ShadowMaterial({ opacity: 0.16, color: 0x2a2018 }));
+			catcher.rotation.x = -Math.PI / 2;
+			catcher.position.y = Number.isFinite(foot) ? foot - 0.01 : 0;
+			catcher.receiveShadow = true;
+			scene.add(catcher);
+		}
+
 		// Lights inside parts
 		this.lights = [];
 		for (const l of data.lights || []) {
@@ -675,7 +724,10 @@ export class Viewer {
 		}
 
 		// Post: bloom for neon and BloomEffect, then colour correction.
-		const composer = new EffectComposer(this.renderer);
+		const ratio = this.renderer.getPixelRatio();
+		const target = new THREE.WebGLRenderTarget(this.width * ratio, this.height * ratio, { type: THREE.HalfFloatType, samples: 4 });
+		const composer = new EffectComposer(this.renderer, target);
+		composer.setPixelRatio(ratio);
 		composer.setSize(this.width, this.height);
 		composer.addPass(new RenderPass(scene, this.camera));
 		const fx = data.effects || {};
@@ -723,6 +775,47 @@ export class Viewer {
 			min: new THREE.Vector3(q(xs, 0.03), q(ys, 0.02), q(zs, 0.03)),
 			max: new THREE.Vector3(q(xs, 0.97), q(ys, 0.98), q(zs, 0.97)),
 		};
+	}
+
+	// True corners of everything drawn, for framing one model.
+	extent() {
+		return new THREE.Box3().setFromObject(this.parts);
+	}
+
+	// The views a person would walk to around a model: name -> direction it is seen from.
+	modelViews() {
+		const corners = [];
+		for (const o of this.parts.children) {
+			if (!o.geometry) continue;
+			o.geometry.boundingBox || o.geometry.computeBoundingBox();
+			const { min, max } = o.geometry.boundingBox;
+			for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) corners.push(new THREE.Vector3(x, y, z).applyMatrix4(o.matrix));
+		}
+		const size = this.extent().getSize(new THREE.Vector3());
+		const fov = 32;
+		const from = { front: [0, 0.24, -1], left: [-0.8, 0.42, -0.9], right: [0.85, 0.36, -0.75], back: [0.55, 0.5, 1], above: [-0.35, 1.5, -0.8] };
+		const tall = Math.tan((fov * Math.PI) / 360);
+		const wide = (tall * this.width) / this.height;
+		return Object.entries(from).map(([name, d]) => {
+			const dir = new THREE.Vector3(...d).normalize();
+			const side = new THREE.Vector3(0, 1, 0).cross(dir).normalize();
+			const up = dir.clone().cross(side);
+			// The closest point from which every corner is inside all four edges of the frame.
+			let [l, r, b, t] = [-Infinity, -Infinity, -Infinity, -Infinity];
+			for (const c of corners) {
+				const [x, y, z] = [c.dot(side), c.dot(up), c.dot(dir)];
+				l = Math.max(l, z - x / wide);
+				r = Math.max(r, z + x / wide);
+				b = Math.max(b, z - y / tall);
+				t = Math.max(t, z + y / tall);
+			}
+			const far = Math.max((l + r) / 2, (b + t) / 2);
+			const eye = new THREE.Vector3().addScaledVector(side, ((r - l) * wide) / 2).addScaledVector(up, ((t - b) * tall) / 2);
+			const mid = corners.reduce((s, c) => s + c.dot(dir), 0) / Math.max(1, corners.length);
+			const look = eye.clone().addScaledVector(dir, mid);
+			eye.addScaledVector(dir, mid + (far - mid) * 1.07);
+			return { name, pos: eye.toArray(), look: look.toArray(), fov, reach: size.length() * 0.6 + 4 };
+		});
 	}
 
 	// Named views: game (the camera after the run), overview, top, eye (from the first spawn).
@@ -784,8 +877,8 @@ export class Viewer {
 			cam.updateProjectionMatrix();
 			const look = new THREE.Vector3(...view.look).sub(cam.position).normalize();
 			const dist = Math.max(30, new THREE.Vector3(...view.look).distanceTo(cam.position));
-			focus = cam.position.clone().addScaledVector(look, Math.min(dist, 200) * 0.6);
-			reach = Math.min(400, Math.max(60, dist * 1.2));
+			focus = view.reach ? new THREE.Vector3(...view.look) : cam.position.clone().addScaledVector(look, Math.min(dist, 200) * 0.6);
+			reach = view.reach || Math.min(400, Math.max(60, dist * 1.2));
 		}
 		// Overviews are seen from far further away than a player ever is: thin the fog for them.
 		const fog = this.scene.fog;
@@ -793,7 +886,16 @@ export class Viewer {
 			this.fogDensity ??= fog.density;
 			fog.density = view.top ? 0 : view.name === "overview" ? this.fogDensity * 0.35 : this.fogDensity;
 		}
-		// Fit the sun's shadow box around what this view looks at.
+		this.aim(focus, reach);
+		if (this.skybox) this.skybox.position.copy(cam.position);
+		const pass = this.composer.passes[0];
+		pass.camera = cam;
+		this.composer.render();
+		return this.renderer.domElement;
+	}
+
+	// Points the sun's shadow box, and the few part lights we can afford, at what is being looked at.
+	aim(focus, reach) {
 		const sun = this.sun;
 		sun.position.copy(focus).addScaledVector(this.lightDir, 2000);
 		sun.target.position.copy(focus);
@@ -808,25 +910,24 @@ export class Viewer {
 			l.visible = i < 24;
 			l.castShadow = l.visible && l.userData.wantsShadow && shadows++ < 4;
 		});
-		if (this.skybox) this.skybox.position.copy(cam.position);
-		const pass = this.composer.passes[0];
-		pass.camera = cam;
-		this.composer.render();
-		return this.renderer.domElement;
 	}
 }
 
 // Headless entry points used by bin/placeview.mjs
 window.placeview = {
+	picture(view, width, height, quality = 0.9) {
+		window.viewer.setSize(width, height);
+		return window.viewer.shot(view).toDataURL("image/jpeg", quality);
+	},
 	async load(data, width, height, binUrl) {
 		const canvas = document.getElementById("view");
 		canvas.width = width;
 		canvas.height = height;
-		const viewer = new Viewer(canvas, width, height);
-		window.viewer = viewer;
+		window.viewer ||= new Viewer(canvas, width, height);
+		const viewer = window.viewer;
 		const bin = binUrl ? await (await fetch(binUrl)).arrayBuffer() : null;
 		const stats = viewer.load(data, bin);
-		return { stats, views: viewer.views() };
+		return { stats, views: data.backdrop ? viewer.modelViews() : viewer.views() };
 	},
 	shot(view, type = "image/jpeg", quality = 0.9) {
 		const canvas = window.viewer.shot(view);
