@@ -15,7 +15,7 @@ const place = path.join(tmp, "village.rbxl");
 const made = spawnSync(findLune(), ["run", "tests/make-fixture", place], { cwd: root, encoding: "utf8" });
 assert.equal(made.status, 0, made.stderr);
 
-const server = createServer({ examplePause: 0, env: {} });
+const server = createServer({ examplePause: 0, env: { ASSET_STUDIO_HOME: path.join(tmp, "home") } });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const home = `http://localhost:${server.address().port}`;
 const browser = await chromium.launch();
@@ -62,6 +62,15 @@ async function visit(viewport, slugs) {
 	await settled(page);
 	assert.ok((await colors(page)) > 8, "the place is drawn");
 	assert.ok(await page.locator("#download").isHidden(), "an opened file has nothing to download");
+	await page.click("[data-match]");
+	await page.waitForFunction(() => document.getElementById("look").value === "village");
+	assert.match(await page.textContent("#chips"), /Add this view too/);
+	await fits();
+	await page.reload();
+	await page.waitForFunction(() => document.getElementById("look").value === "village", null, { timeout: 10000 });
+	await page.setInputFiles("#file", place);
+	await page.waitForFunction(() => document.getElementById("title").textContent === "village.rbxl", null, { timeout: 30000 });
+	await settled(page);
 
 	for (const slug of slugs) {
 		const example = listExamples().find((e) => e.slug === slug);

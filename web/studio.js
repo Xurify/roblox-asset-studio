@@ -108,7 +108,8 @@ function show(scene, bin, { reframe = framed } = {}) {
 
 // ---- versions -----------------------------------------------------------------------------------------------
 
-let state = { ready: false, examples: [] };
+let state = { ready: false, examples: [], looks: [] };
+let look = localStorage.getItem("look") || ""; // id of the game new models are made to match
 let versions = []; // { id, doc, scene, parts, label, example, step }
 let current = -1;
 let opened = null; // { file, name } while a Roblox file is on screen
@@ -153,7 +154,15 @@ function refresh() {
 	$("note").hidden = state.ready || busy;
 	$("note").textContent = m || opened ? "To use your own words, set ANTHROPIC_API_KEY and restart." : "No ANTHROPIC_API_KEY is set, so only these examples can be built.";
 
+	if (!state.looks.some((l) => l.id === look)) look = "";
+	const pick = $("look");
+	pick.replaceChildren(new Option("No game", ""), ...state.looks.map((l) => new Option(l.set ? `${l.name} (${l.set} made)` : l.name, l.id)));
+	pick.value = look;
+	pick.disabled = $("shots").disabled = $("forget").disabled = busy;
+	$("forget").hidden = !look;
+
 	const chips = [];
+	if (!busy && opened && !opened.isModel && opened.facts !== count(0)) chips.push(chip(opened.look ? "Add this view too" : "Match this game's look", { match: "" }, matchGame));
 	if (!busy && opened?.scripts) chips.push(chip("Run its scripts", { run: "" }, () => openFile(opened.file, 12)));
 	if (!busy && m?.example) {
 		const next = m.example.refinements[m.step];
@@ -234,7 +243,7 @@ async function build({ prompt, example, step = 0, label }) {
 		show(next, null, { reframe: !base || framed });
 	};
 	try {
-		const body = { prompt, example: example?.slug, step, ...(base && { doc: base.doc }) };
+		const body = { prompt, example: example?.slug, step, look: look || undefined, ...(base && { doc: base.doc }) };
 		const res = await fetch(base ? "/api/refine" : "/api/make", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: stop.signal });
 		if (!res.ok) throw new Error(await problem(res));
 		const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -307,7 +316,7 @@ async function openFile(file, run = 0) {
 		const bin = r.bin ? await (await fetch(r.bin)).arrayBuffer() : null;
 		// A model file has no light of its own, so it gets a new place's.
 		if (r.isModel) Object.assign(r.scene, TEMPLATE, { backdrop: BACKDROP });
-		opened = { file, name: r.name, bin, facts: count(r.parts), isModel: r.isModel, scripts: !run && !r.isModel && r.scripts > 0 };
+		opened = { file, id: r.id, name: r.name, bin, facts: count(r.parts), isModel: r.isModel, scripts: !run && !r.isModel && r.scripts > 0 };
 		versions = [];
 		current = -1;
 		job = null;
@@ -323,6 +332,100 @@ async function openFile(file, run = 0) {
 	}
 }
 
+// ---- the game to match ----------------------------------------------------------------------------------------
+
+// A picture as the server wants it: a JPEG no wider than 1280, and a small grid of its colors.
+function shotOf(source, width, height) {
+	const draw = (w, h) => {
+		const c = document.createElement("canvas");
+		[c.width, c.height] = [w, h];
+		const x = c.getContext("2d");
+		x.drawImage(source, 0, 0, w, h);
+		return [c, x];
+	};
+	const k = Math.min(1, 1280 / Math.max(width, height));
+	const [big] = draw(Math.round(width * k), Math.round(height * k));
+	const [, small] = draw(64, 40);
+	const d = small.getImageData(0, 0, 64, 40).data;
+	const pixels = [];
+	for (let i = 0; i < d.length; i += 4) pixels.push([d[i], d[i + 1], d[i + 2]]);
+	return { jpeg: big.toDataURL("image/jpeg", 0.85).split(",")[1], pixels };
+}
+
+async function saveLook(name, shots, from) {
+	const res = await fetch("/api/looks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, shots, from }) });
+	if (!res.ok) throw new Error(await problem(res));
+	const r = await res.json();
+	state.looks = r.looks;
+	choose(r.id);
+}
+
+function choose(id) {
+	look = id;
+	localStorage.setItem("look", id);
+}
+
+const lookFailed = (e) => say(e instanceof TypeError ? "Can't reach the server. Is it still running?" : e.message, true);
+
+async function matchGame() {
+	const { id, name } = opened;
+	try {
+		viewer.composer.render();
+		await saveLook(name.replace(/\.[^.]+$/, ""), [shotOf(canvas, canvas.width, canvas.height)], id);
+		if (opened) opened.look = true;
+		say("New models will match this game. Turn to another view and add it for a closer match.");
+	} catch (e) {
+		lookFailed(e);
+	}
+	refresh();
+}
+
+async function addScreenshots(files) {
+	if (!files.length || job) return;
+	const known = state.looks.find((l) => l.id === look)?.name;
+	const name = known || prompt("What is the game called?")?.trim();
+	if (!name) return;
+	try {
+		const shots = [];
+		for (const f of files.slice(0, 4)) {
+			const image = await createImageBitmap(f).catch(() => {
+				throw new Error(`${f.name} couldn't be read as a picture.`);
+			});
+			shots.push(shotOf(image, image.width, image.height));
+		}
+		await saveLook(name, shots);
+		say(`New models will match ${name}.`);
+	} catch (e) {
+		lookFailed(e);
+	}
+	refresh();
+}
+
+$("look").onchange = () => {
+	choose($("look").value);
+	refresh();
+};
+$("shots").onclick = () => $("images").click();
+$("images").onchange = async () => {
+	const files = [...$("images").files];
+	$("images").value = "";
+	await addScreenshots(files);
+};
+$("forget").onclick = async () => {
+	const l = state.looks.find((x) => x.id === look);
+	if (!l || !confirm(`Forget the look of ${l.name}, and the objects designed for it?`)) return;
+	try {
+		const res = await fetch(`/api/looks/${encodeURIComponent(l.id)}`, { method: "DELETE" });
+		if (!res.ok) throw new Error(await problem(res));
+		state.looks = (await res.json()).looks;
+		choose("");
+		say("");
+	} catch (e) {
+		lookFailed(e);
+	}
+	refresh();
+};
+
 $("open").onclick = () => $("file").click();
 $("file").onchange = () => {
 	openFile($("file").files[0]);
@@ -336,7 +439,10 @@ addEventListener("dragleave", (e) => !e.relatedTarget && document.body.classList
 addEventListener("drop", (e) => {
 	e.preventDefault();
 	document.body.classList.remove("dropping");
-	openFile(e.dataTransfer.files[0]);
+	const files = [...e.dataTransfer.files];
+	const images = files.filter((f) => f.type.startsWith("image/"));
+	if (images.length) addScreenshots(images);
+	else openFile(files[0]);
 });
 
 $("download").onclick = async () => {
@@ -351,6 +457,9 @@ $("download").onclick = async () => {
 		a.click();
 		setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 		say(`Saved ${a.download}. Drag it into Studio.`);
+		// A download joins the game's set, so the number beside its name changes.
+		state.looks = (await (await fetch("/api/state")).json()).looks;
+		refresh();
 	} catch (e) {
 		say(e instanceof TypeError ? "Can't reach the server. Is it still running?" : e.message, true);
 	}

@@ -224,6 +224,45 @@ textarea:disabled {
 	background: #eeebe4;
 	border-color: var(--line);
 }
+#match {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	margin-top: 8px;
+}
+#match label {
+	margin: 0 0 0 4px;
+	color: var(--soft);
+	font-weight: 500;
+}
+select {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 240px;
+	min-height: 44px;
+	padding: 0 8px;
+	border: 1px solid var(--line);
+	border-radius: 11px;
+	background: #fffefb;
+	color: inherit;
+	font: inherit;
+	font-size: 15px;
+	text-overflow: ellipsis;
+}
+select:focus-visible {
+	outline: 3px solid color-mix(in srgb, var(--accent) 55%, white);
+	outline-offset: 2px;
+}
+.plain {
+	padding: 0 8px;
+	background: transparent;
+	color: var(--accent);
+	font-size: 14px;
+}
+#shots {
+	margin-left: auto;
+}
 #versions {
 	position: fixed;
 	top: 96px;

@@ -7,14 +7,17 @@ import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { BuildError, runBuild } from "./ai.js";
 import { DEFAULT_MODEL, hasKey, liveClient } from "./live.js";
+import { measure, palette } from "./look.js";
 import { listExamples, recordedClient } from "./recorded.js";
 import { MIME, ROOT, THREE_DIR, takePictures } from "./render.js";
 import { buildModel, readDoc } from "./recipe.js";
 import { partsOf, toScene, validate } from "./spec.js";
+import { homeOf, openStore } from "./store.js";
 import { sheet } from "./kit/sheet.js";
 
 const MAX_FILE = 200 << 20;
 const MAX_JSON = 4 << 20;
+const MAX_LOOK = 16 << 20;
 const KEPT = 200;
 
 class HttpError extends Error {
@@ -70,9 +73,9 @@ async function body(req, limit) {
 	return Buffer.concat(chunks);
 }
 
-async function json(req) {
+async function json(req, limit = MAX_JSON) {
 	try {
-		return JSON.parse((await body(req, MAX_JSON)).toString("utf8"));
+		return JSON.parse((await body(req, limit)).toString("utf8"));
 	} catch (e) {
 		if (e instanceof HttpError) throw e;
 		throw new HttpError(400, "That request isn't valid JSON.");
@@ -80,7 +83,8 @@ async function json(req) {
 }
 
 export function createServer({ client, examplePause = 90, rounds = 2, pictures = takePictures, env = process.env } = {}) {
-	const kept = new Map(); // id -> { doc } for models, { bin } for opened files
+	const kept = new Map(); // id -> { doc, look } for models, { bin, measured } for opened files
+	const store = openStore(homeOf(env));
 	let latest;
 	const keep = (entry) => {
 		const id = randomUUID().slice(0, 8);
@@ -101,7 +105,7 @@ export function createServer({ client, examplePause = 90, rounds = 2, pictures =
 	};
 
 	// One JSON object a line: { type: "status" | "model" | "done" | "error", ... }
-	async function stream(req, res, work) {
+	async function stream(req, res, work, look) {
 		const stop = new AbortController();
 		res.on("close", () => stop.abort());
 		res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
@@ -115,7 +119,7 @@ export function createServer({ client, examplePause = 90, rounds = 2, pictures =
 			const model = buildModel(doc);
 			const wrong = validate(model);
 			if (wrong.length) throw new Error(wrong.slice(0, 3).join("; "));
-			emit({ type: "done", id: keep({ doc }), doc, scene: toScene(model), parts: partsOf(model).length, said });
+			emit({ type: "done", id: keep({ doc, look }), doc, scene: toScene(model), parts: partsOf(model).length, said });
 		} catch (e) {
 			if (!stop.signal.aborted) {
 				if (!(e instanceof BuildError)) console.error(e);
@@ -144,8 +148,9 @@ export function createServer({ client, examplePause = 90, rounds = 2, pictures =
 			const scene = JSON.parse(fs.readFileSync(output, "utf8"));
 			scene.source = name;
 			const bin = output.replace(/\.json$/, ".bin");
-			const id = scene.bin && fs.existsSync(bin) ? keep({ bin: fs.readFileSync(bin) }) : null;
-			return { scene, bin: id && `/api/bin/${id}`, name, isModel: kind.startsWith(".rbxm"), scripts: scene.stats.scripts || 0, parts: scene.stats.parts };
+			const hasBin = scene.bin && fs.existsSync(bin);
+			const id = keep({ bin: hasBin && fs.readFileSync(bin), measured: measure(scene) });
+			return { id, scene, bin: hasBin ? `/api/bin/${id}` : null, name, isModel: kind.startsWith(".rbxm"), scripts: scene.stats.scripts || 0, parts: scene.stats.parts };
 		});
 	}
 
@@ -166,6 +171,21 @@ export function createServer({ client, examplePause = 90, rounds = 2, pictures =
 		} catch (e) {
 			throw new HttpError(400, e.message);
 		}
+	};
+
+	const jpeg = (v) => {
+		if (typeof v !== "string" || !v.startsWith("/9j/") || !/^[A-Za-z0-9+/]+=*$/.test(v)) throw new HttpError(400, "Pictures must be JPEGs.");
+		return v;
+	};
+	// { name, from: id of an opened place, shots: [{ jpeg, pixels: [[r, g, b], ...] }] }
+	const addLook = (input) => {
+		const name = typeof input.name === "string" ? input.name.trim().slice(0, 60) : "";
+		const shots = Array.isArray(input.shots) ? input.shots.slice(0, 4) : [];
+		if (!name || !shots.length) throw new HttpError(400, "A game look needs a name and a picture.");
+		const pixels = shots.flatMap((s) => (Array.isArray(s?.pixels) ? s.pixels.slice(0, 5000) : [])).filter((c) => Array.isArray(c) && c.length === 3 && c.every(Number.isFinite));
+		const saved = store.saveLook({ name, pictures: shots.map((s) => jpeg(s?.jpeg)), seen: palette(pixels.map((c) => [c, 1])), measured: kept.get(input.from)?.measured });
+		if (!saved) throw new HttpError(400, "Give the game a name with letters or digits.");
+		return { id: saved.id, looks: store.looks() };
 	};
 
 	async function handle(req, res) {
@@ -190,8 +210,14 @@ export function createServer({ client, examplePause = 90, rounds = 2, pictures =
 			return send(res, {
 				ready: Boolean(ready()),
 				model: env.ASSET_STUDIO_MODEL || DEFAULT_MODEL,
+				looks: store.looks(),
 				examples: listExamples().map((e) => ({ slug: e.slug, title: e.title, prompt: e.prompt, refinements: (e.refinements || []).map((r) => r.prompt) })),
 			});
+		if (at === "POST /api/looks") return send(res, addLook(await json(req, MAX_LOOK)));
+		if (req.method === "DELETE" && url.pathname.startsWith("/api/looks/")) {
+			store.removeLook(decodeURIComponent(url.pathname.slice(11)));
+			return send(res, { looks: store.looks() });
+		}
 		if (at === "GET /api/kit") return send(res, sheet());
 		if (at === "POST /api/open") return send(res, await open(req, url));
 		if (req.method === "GET" && url.pathname.startsWith("/api/bin/")) {
@@ -211,12 +237,19 @@ export function createServer({ client, examplePause = 90, rounds = 2, pictures =
 				return stream(req, res, (emit, signal) => runBuild({ instruction: script.prompt, doc, client: recordedClient(script.turns, { pause: examplePause }), takePictures: pictures, emit, rounds, signal }));
 			}
 			const [instruction, live] = [words(input.prompt), needKey()];
-			return stream(req, res, (emit, signal) => runBuild({ instruction, doc, client: live, takePictures: pictures, emit, rounds, signal }));
+			const look = input.look ? store.look(input.look) : undefined;
+			if (look === null) throw new HttpError(404, "That game look is gone. Pick another.");
+			return stream(req, res, (emit, signal) => runBuild({ instruction, doc, client: live, takePictures: pictures, emit, rounds, signal, look, library: store.objects(look?.id) }), look?.id);
 		}
 		if (at === "GET /api/model.rbxm") {
 			const entry = kept.get(url.searchParams.get("id") || latest);
 			if (!entry?.doc) throw new HttpError(404, "Build a model first.");
-			const bytes = await writeRbxm(buildModel(entry.doc));
+			const model = buildModel(entry.doc);
+			const bytes = await writeRbxm(model);
+			if (entry.look || entry.doc.designs) {
+				const [shot] = await pictures(toScene(model), ["left"], { width: 720, height: 540 });
+				store.accept(entry.look, { name: entry.doc.name, jpeg: shot.jpeg.toString("base64"), designs: entry.doc.designs });
+			}
 			const name = entry.doc.name.replace(/[^\w -]+/g, "").trim() || "Model";
 			res.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${name}.rbxm"` });
 			return res.end(bytes);

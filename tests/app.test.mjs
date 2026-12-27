@@ -12,6 +12,7 @@ import { KIT, build } from "../app/kit/index.js";
 import { sheetFaults } from "../app/kit/sheet.js";
 import { flicker, floating } from "../app/inspect.js";
 import { liveClient } from "../app/live.js";
+import { describeLook, measure, palette, strays } from "../app/look.js";
 import { TOOLS, applyTool, buildModel, emptyDoc, faults, readDoc } from "../app/recipe.js";
 import { listExamples, recordedClient } from "../app/recorded.js";
 import { createServer, findLune } from "../app/server.mjs";
@@ -101,6 +102,102 @@ describe("tools", () => {
 	});
 });
 
+describe("designed objects", () => {
+	const near = (a, b) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-9, `${a} is not ${b}`));
+	const made = (parts, more = {}, settings = {}) => {
+		const doc = emptyDoc();
+		const r = applyTool(doc, "design_object", { name: "thing", parts, ...more });
+		assert.ok(r.ok, r.text);
+		const p = applyTool(doc, "place_object", { id: "t", at: [0, 0, 0], object: "thing", ...settings });
+		assert.ok(p.ok, p.text);
+		return { doc, parts: partsOf(buildModel(doc)) };
+	};
+	test("a chain moves, bends and shrinks from one copy to the next", () => {
+		const { parts } = made([{ at: [0, 1, 0], chain: { count: 3, move: [0, 0, 2], turn: 90, scale: 0.5 } }]);
+		near(parts.map((p) => p.size[0]), [1, 0.5, 0.25]);
+		near(parts[1].cf.slice(0, 3), [0, 1, 2]);
+		// Turned 90 about Y, the next step of 2 (now 1) goes along +X.
+		near(parts[2].cf.slice(0, 3), [1, 1, 2]);
+	});
+	test("a ring goes round its own axis", () => {
+		const { parts } = made([{ at: [0, 1, 0], ring: { count: 4, axis: "x", around: [0, 3, 0] } }]);
+		near(parts[1].cf.slice(0, 3), [0, 3, -2]);
+		near(parts[2].cf.slice(0, 3), [0, 5, 0]);
+	});
+	test("a mirror image is a true reflection, corner wedges included", () => {
+		// The peak of a corner wedge is at +X, +Y, -Z of its own space.
+		const peak = (p) => [0, 1, 2].map((r) => p.cf[r] + (p.cf[3 + r * 3] * p.size[0] + p.cf[4 + r * 3] * p.size[1] - p.cf[5 + r * 3] * p.size[2]) / 2);
+		for (const [mirror, k] of [["x", 0], ["z", 2]]) {
+			const { parts } = made([{ at: [3, 1, 4], shape: "CornerWedge", size_x: 1, size_y: 2, size_z: 3, turn: 25, tip: 10, roll: 5, mirror }]);
+			const want = peak(parts[0]);
+			want[k] *= -1;
+			near(peak(parts[1]), want);
+			const c = parts[1].cf.slice(3);
+			const det = c[0] * (c[4] * c[8] - c[5] * c[7]) - c[1] * (c[3] * c[8] - c[5] * c[6]) + c[2] * (c[3] * c[7] - c[4] * c[6]);
+			assert.ok(Math.abs(det - 1) < 1e-9, "a CFrame can't hold a flipped part");
+		}
+	});
+	test("copies can be resized and repainted, and a new design reaches every copy", () => {
+		const { doc, parts } = made([{ at: [0, 1, 0], color: "body", material: "Neon" }], { colors: { body: "#112233" } }, { scale: 3, colors: { body: "#ff0000" } });
+		assert.deepEqual([parts[0].size[0], parts[0].cf[1], parts[0].color], [3, 3, [255, 0, 0]]);
+		applyTool(doc, "design_object", { name: "thing", parts: [{ at: [0, 1, 0] }, { at: [0, 2, 0] }] });
+		assert.equal(partsOf(buildModel(doc)).length, 2);
+		assert.deepEqual(validate(buildModel(doc)), []);
+		assert.deepEqual(readDoc(JSON.parse(JSON.stringify(doc))), doc);
+	});
+	test("a bad design or an unknown object is refused and changes nothing", () => {
+		const doc = emptyDoc();
+		for (const [tool, input] of [
+			["design_object", { name: "a", parts: [] }],
+			["design_object", { name: "a", parts: [{ size_x: 1 }] }],
+			["design_object", { name: "a", parts: [{ at: [0, 0, 0], chain: { count: 60, move: [1, 0, 0] }, ring: { count: 60 } }] }],
+			["design_object", { name: "a", colors: { body: "red" }, parts: [{ at: [0, 0, 0] }] }],
+			["place_object", { id: "p", at: [0, 0, 0], object: "constructor" }],
+		])
+			assert.equal(applyTool(doc, tool, input).ok, false, JSON.stringify(input));
+		assert.deepEqual(doc, emptyDoc());
+	});
+	test("an object from an earlier model is copied into the recipe when it is placed", () => {
+		const { doc } = made([{ at: [0, 1, 0] }]);
+		const next = emptyDoc();
+		assert.ok(applyTool(next, "place_object", { id: "p", at: [0, 0, 0], object: "thing" }, doc.designs).ok);
+		assert.deepEqual(next.designs, doc.designs);
+	});
+});
+
+describe("game look", () => {
+	const part = (c, m, s = [4, 4, 4]) => ({ k: "block", s, cf: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1], c: c.map((v) => v / 255), m, t: 0 });
+	const scene = { parts: [part([200, 60, 50], "SmoothPlastic"), part([200, 62, 50], "SmoothPlastic"), part([60, 80, 160], "Fabric"), { ...part([0, 255, 0], "Grass"), t: 1 }], lighting: { clock: 6 } };
+	const look = { name: "Toybox", pictures: ["/9j/x"], seen: [], measured: measure(scene), set: [{ name: "Red Cart", jpeg: "/9j/y" }] };
+	test("close colors count as one, and unseen parts don't count", () => {
+		assert.equal(look.measured.paint.length, 2);
+		assert.ok(look.measured.paint[0].share > look.measured.paint[1].share);
+		assert.deepEqual(look.measured.materials.map((m) => m.name), ["SmoothPlastic", "Fabric"]);
+		assert.deepEqual(palette([]), []);
+		assert.equal(measure({ parts: {} }).parts, 0);
+		assert.match(describeLook(look), /Toybox[\s\S]*SmoothPlastic 67%/);
+	});
+	test("a model in the game's colors and materials passes; others are named with the nearest color", () => {
+		const doc = emptyDoc();
+		applyTool(doc, "part", { id: "good", at: [0, 1, 0], color: "#c83c32", material: "SmoothPlastic" });
+		assert.deepEqual(strays(look, buildModel(doc)), []);
+		applyTool(doc, "part", { id: "bad", at: [3, 1, 0], color: "#30c040", material: "Slate" });
+		const found = strays(look, buildModel(doc));
+		assert.equal(found.length, 2);
+		assert.match(found[0], /Slate on bad/);
+		assert.match(found[1], /bad: #30c040 .* nearest is #/);
+	});
+	test("the AI gets the game's pictures and set first, and the comparison with its own pictures", async () => {
+		const r = await runBuild({ instruction: "a cart", look, client: recordedClient([[["part", { id: "p", at: [0, 1, 0], color: "#30c040" }]], ["ok"], ["done"]]), takePictures: blank, library: { wheel: { about: "a wheel", colors: {}, parts: [{ at: [0, 1, 0] }] } } });
+		const [first, , , , after] = r.messages;
+		assert.deepEqual(first.content.filter((b) => b.type === "image").map((b) => b.source.data), ["/9j/x", "/9j/y"]);
+		assert.match(first.content.at(-2).text, /- wheel: a wheel/);
+		assert.equal(first.content.at(-1).text, "Build: a cart");
+		assert.match(after.content.at(-1).text, /Against the game:[\s\S]*nearest is/);
+		assert.equal(after.content.filter((b) => b.type === "image").length, 5);
+	});
+});
+
 describe("build loop", () => {
 	const rock = ["rock", { id: "r", at: [0, 0, 0] }];
 	test("looks at most twice, and only after something changed", async () => {
@@ -158,14 +255,16 @@ describe("Claude client", () => {
 
 describe("server", () => {
 	let server, home;
+	const saved = fs.mkdtempSync(path.join(os.tmpdir(), "asset-studio-home-"));
+	const env = { ASSET_STUDIO_HOME: saved };
 	const lines = async (res) => (await res.text()).trim().split("\n").map((l) => JSON.parse(l));
 	const post = (url, body) => fetch(home + url, { method: "POST", body: JSON.stringify(body) });
 	before(async () => {
-		server = createServer({ pictures: blank, examplePause: 0, env: {} });
+		server = createServer({ pictures: blank, examplePause: 0, env });
 		await new Promise((r) => server.listen(0, "127.0.0.1", r));
 		home = `http://localhost:${server.address().port}`;
 	});
-	after(() => server.close());
+	after(() => (server.close(), fs.rmSync(saved, { recursive: true, force: true })));
 
 	const readBack = async (id) => {
 		const res = await fetch(`${home}/api/model.rbxm?id=${id}`);
@@ -214,6 +313,38 @@ describe("server", () => {
 		const res = await post("/api/make", { prompt: "a boat" });
 		assert.equal(res.status, 409);
 		assert.match((await res.json()).message, /ANTHROPIC_API_KEY/);
+	});
+	test("a look is kept, a downloaded model joins its set, and its objects can be used again", async () => {
+		const asked = [];
+		const turns = [[["design_object", { name: "crank", about: "a crank", parts: [{ at: [0, 0.5, 0] }] }], ["place_object", { id: "c", at: [0, 0, 0], object: "crank" }]], ["ok"], ["done"]];
+		const inner = () => recordedClient(turns);
+		let client = inner();
+		const live = createServer({ pictures: blank, env, client: { next: (q) => (asked.push(q.messages[0].content), client.next(q)) } });
+		await new Promise((r) => live.listen(0, "127.0.0.1", r));
+		const url = `http://localhost:${live.address().port}`;
+		const send = (p, body) => fetch(url + p, { method: "POST", body: JSON.stringify(body) });
+		try {
+			assert.equal((await send("/api/looks", { name: "Toy Box!", shots: [{ jpeg: "<svg>", pixels: [] }] })).status, 400);
+			const { id, looks } = await (await send("/api/looks", { name: "Toy Box!", shots: [{ jpeg: "/9j/AA==", pixels: [[1, 2, 3]] }] })).json();
+			assert.deepEqual([id, looks], ["toy-box", [{ id: "toy-box", name: "Toy Box!", pictures: 1, set: 0 }]]);
+			assert.equal((await send("/api/make", { prompt: "x", look: "../../etc" })).status, 404);
+			const done = (await lines(await send("/api/make", { prompt: "a crank", look: id }))).at(-1);
+			assert.equal(done.type, "done", done.message);
+			assert.equal((await fetch(`${url}/api/model.rbxm?id=${done.id}`)).status, 200);
+			assert.equal((await (await fetch(url + "/api/state")).json()).looks[0].set, 1);
+			client = inner();
+			await lines(await send("/api/make", { prompt: "another", look: id }));
+			const again = JSON.stringify(asked.at(-1));
+			assert.match(again, /- crank: a crank/);
+			assert.match(again, /Already made for this game/);
+			client = inner();
+			await lines(await send("/api/make", { prompt: "no game" }));
+			assert.doesNotMatch(JSON.stringify(asked.at(-1)), /crank: a crank|Toy Box/);
+			assert.deepEqual(await (await fetch(`${url}/api/looks/${id}`, { method: "DELETE" })).json(), { looks: [] });
+		} finally {
+			live.close();
+			live.closeAllConnections();
+		}
 	});
 	test("files that aren't Roblox files are turned away in plain words", async () => {
 		assert.equal((await fetch(home + "/api/open?name=a.txt", { method: "POST", body: "x" })).status, 415);

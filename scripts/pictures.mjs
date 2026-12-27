@@ -13,7 +13,7 @@ import { toScene } from "../app/spec.js";
 const OUT = path.join(ROOT, "docs", "pictures");
 const want = process.argv.slice(2);
 const wants = (k) => !want.length || want.includes(k);
-const server = createServer({ examplePause: 0, env: {} });
+const server = createServer({ examplePause: 0, env: { ASSET_STUDIO_HOME: path.join(ROOT, "out", "home") } });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const home = `http://localhost:${server.address().port}`;
 const browser = await chromium.launch();
