@@ -64,7 +64,23 @@ If a game is too big to run here, open **Match a game** and add screenshots of i
 
 ## Redesign an area
 
-<!-- area-pictures -->
+**"a little sky market: two stalls and a tea table under strings of lanterns"**, in place of two cottages and a tree:
+
+<table>
+<tr>
+<td width="50%"><img src="docs/pictures/area/market-marked.jpg" alt="The app with a floating island open. Two cottages and a tree are marked in green"></td>
+<td width="50%"><img src="docs/pictures/area/market-built.jpg" alt="The same island with two striped stalls, a tea terrace and strings of lanterns where the cottages were"></td>
+</tr>
+</table>
+
+**"a pirate ship bed with a mast, a sail and a treasure chest"**, in place of a plain bed:
+
+<table>
+<tr>
+<td width="50%"><img src="docs/pictures/area/bed-before.jpg" alt="A child's bedroom with a plain wooden bed"></td>
+<td width="50%"><img src="docs/pictures/area/bed-after.jpg" alt="The same bedroom. The bed is now a pirate ship with a skull on its sail and a treasure chest beside it"></td>
+</tr>
+</table>
 
 1. Open your game. If the world is built by code, press **Run its scripts**.
 2. Press **Redesign an area**. Drag a box over the ground, or click one thing.

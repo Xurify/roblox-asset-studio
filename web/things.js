@@ -46,20 +46,18 @@ export function survey(scene) {
 	return { parts, tree, hidden: listOf(scene.hidden), boxes, homes, members, homeOf };
 }
 
-const LOOSE = 0.3; // studs a part may stick out of the box and still be in it
-
-// The parts whose things stand in the box [x0, z0, x1, z1]. A thing goes whole or not at all: it is in when most of it is.
+// The parts whose things stand in the box [x0, z0, x1, z1]. A thing goes whole or not at all: it is in when more than
+// half of its footprint is. One much wider than the area is the ground, or a building around it, and never is.
 export function partsIn(s, [x0, z0, x1, z1]) {
-	const fits = (b) => b.min[0] >= x0 - LOOSE && b.max[0] <= x1 + LOOSE && b.min[2] >= z0 - LOOSE && b.max[2] <= z1 + LOOSE;
-	const middle = (b) => (b.min[0] + b.max[0]) / 2 > x0 && (b.min[0] + b.max[0]) / 2 < x1 && (b.min[2] + b.max[2]) / 2 > z0 && (b.min[2] + b.max[2]) / 2 < z1;
+	const stands = (b) => {
+		const [w, d] = [b.max[0] - b.min[0], b.max[2] - b.min[2]];
+		if (w > (x1 - x0) * 1.25 || d > (z1 - z0) * 1.25) return false;
+		const share = (lo, hi, from, to) => Math.max(0, Math.min(hi, to) - Math.max(lo, from)) / Math.max(1e-6, hi - lo);
+		return share(b.min[0], b.max[0], x0, x1) * share(b.min[2], b.max[2], z0, z1) > 0.5;
+	};
 	const out = [];
-	for (const ids of s.members.values()) {
-		const b = boxAll(ids.map((i) => s.boxes[i]));
-		// Bigger than the area itself: it is the ground, or a building around it.
-		const big = b.max[0] - b.min[0] > (x1 - x0) * 1.25 || b.max[2] - b.min[2] > (z1 - z0) * 1.25;
-		if (fits(b) || (!big && middle(b) && ids.filter((i) => middle(s.boxes[i])).length > ids.length / 2)) out.push(...ids);
-	}
-	s.homes.forEach((h, i) => h < 0 && fits(s.boxes[i]) && out.push(i));
+	for (const ids of s.members.values()) if (stands(boxAll(ids.map((i) => s.boxes[i])))) out.push(...ids);
+	s.homes.forEach((h, i) => h < 0 && stands(s.boxes[i]) && out.push(i));
 	return out.sort((a, b) => a - b);
 }
 

@@ -66,6 +66,15 @@ describe("what stands in an area", () => {
 		const s = survey(scene);
 		assert.deepEqual(partsIn(s, [-10, -8, -5, 0]), []);
 	});
+	test("a thing that sticks out a little is in, loose or not; one that is mostly outside is not", () => {
+		const s = survey(scene);
+		const names = (box) => [...new Set(partsIn(s, box).map((i) => s.parts[i].n))].sort();
+		// The shop is 20 by 16 round 0, 0. The road is far longer than any of these boxes.
+		assert.deepEqual(names([-8, -6, 8, 10]), ["Door", "Roof", "Walls"]);
+		assert.deepEqual(names([2, -8, 30, 8]), []);
+		const loose = survey({ parts: [{ n: "Cottage", s: [27, 25, 28], cf: [0, 12, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1] }] });
+		assert.deepEqual([partsIn(loose, [-10, -30, 40, 30]).length, partsIn(loose, [6, -30, 60, 30]).length], [1, 0]);
+	});
 	test("one part picks its whole model, a loose part only itself", () => {
 		const s = survey(scene);
 		const at = (n) => s.parts.findIndex((p) => p.n === n);

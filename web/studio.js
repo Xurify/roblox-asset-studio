@@ -47,7 +47,10 @@ function startView() {
 		if (!shown || shown.backdrop || area || job) return;
 		marker.aim(e);
 		const hit = marker.hits()[0];
-		if (hit) flyTo(hit.point);
+		if (!hit) return;
+		// Someone who points at a wall or a cliff means what is on top.
+		const top = new THREE.Box3().setFromObject(hit.object).max.y;
+		flyTo(hit.point.clone().setY(Math.min(top, hit.point.y + 30)));
 	});
 	let last = 0;
 	const tick = (now = 0) => {
@@ -79,10 +82,10 @@ function relight() {
 function flyTo(point) {
 	const [from, look] = [viewer.camera.position.clone(), controls.target.clone()];
 	const arm = from.clone().sub(look);
-	// Near enough to see it well, from a little above, and no farther than before.
+	// The farther it was, the more of what is round it comes along.
 	const s = new THREE.Spherical().setFromVector3(arm);
-	s.radius = Math.min(Math.max(12, s.radius), Math.max(45, from.distanceTo(point) * 0.18));
-	s.phi = Math.min(s.phi, 1.15);
+	s.radius = Math.min(110, Math.max(16, from.distanceTo(point) * 0.3));
+	s.phi = Math.min(s.phi, 0.95);
 	const to = point.clone().add(new THREE.Vector3().setFromSpherical(s));
 	const began = performance.now();
 	const time = calm.matches ? 1 : 900;
