@@ -15,22 +15,28 @@ export ANTHROPIC_API_KEY=...         # optional, see below
 node bin/studio.mjs                  # prints the address, usually http://localhost:4173
 ```
 
-Without a key, five recorded examples still build, change and download. With a key, you can describe anything. Each build sends Claude your words, the tool list and up to two rounds of four pictures, billed to your key.
+Without a key, five recorded examples still build, change and download. With a key, you can describe anything. Each build sends Claude your words, the tool list and up to two rounds of pictures, billed to your key. With a game chosen, it also sends that game's pictures.
 
 | Setting | Meaning |
 |---|---|
 | `ANTHROPIC_API_KEY` | Your Claude API key. It is only read from the environment |
 | `ASSET_STUDIO_MODEL` | The Claude model, `claude-opus-5-6` by default. That model needs 30-day data retention on the API account |
 | `ASSET_STUDIO_EFFORT` | `low` to `max`, `medium` by default |
+| `ASSET_STUDIO_HOME` | Where game looks and designed objects are kept, `~/.asset-studio` by default |
 | `--port N` | Another port |
 
 The server listens on this machine only.
 
 **Opening a place.** Many games build their world from code, so the saved file is nearly empty. The page then offers **Run its scripts**, which plays the place for 12 simulated seconds and starts the view behind the player.
 
+**Matching a game.** Open your game, run its scripts, turn to a view that shows its style and press **Match this game's look**. Add two or three views for a closer match. If a game doesn't run here, use **Add screenshots**. New models then follow its colors, materials, shapes and level of detail. Each model you download joins the game's set and is shown to the AI next time, so the set stays consistent.
+
+![Each row: the game, then two models made for it, in Studio](docs/pictures/own-objects/two-games.jpg)
+
 ## How it builds
 
 1. The AI calls **generators** such as `room`, `roof`, `tree` and `bench`. Each one already has the trim, uneven color and proportions, so the AI composes and doesn't stack blocks.
+   For anything without a generator it designs its own **object** from parts (`app/object.js`) and can reuse it later.
 2. The calls are kept as a **recipe** (`app/recipe.js`). The same recipe always makes the same parts, and a change edits only the pieces it names.
 3. When the AI stops, it gets pictures from four sides and a measured list of faults: pieces that float, and faces that would flicker. It fixes them, for two rounds at most.
 4. Lune writes the parts to `.rbxm`, anchored, with a primary part and a pivot at the model's foot.

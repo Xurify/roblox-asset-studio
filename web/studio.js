@@ -5,7 +5,7 @@ import { Viewer } from "./render.js";
 import { TEMPLATE } from "./template.js";
 
 const $ = (id) => document.getElementById(id);
-const BACKDROP = [0.93, 0.915, 0.885];
+const BACKDROP = [1, 0.985, 0.955];
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 // ---- the view -----------------------------------------------------------------------------------------------

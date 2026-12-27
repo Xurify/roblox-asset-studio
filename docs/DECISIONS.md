@@ -26,7 +26,7 @@ Each entry says what was chosen, why, and what was actually read or measured.
 - **Signs use a SurfaceGui with a built-in font.** The brief's list has no text, but a bus stop without a name looked unfinished, and it needs no upload.
 - **Leaves are many small tumbled blocks,** not balls or a few big boxes. The first tries, with 8 big blocks a crown, looked like stacked crates.
 - **Faults are measured, not only looked for.** Pictures hide a lamp that hangs 0.1 studs off its beam. `app/inspect.js` found that in the market stall, and the AI gets the same list.
-- **6,000 parts is the ceiling.** The examples use about 600 to 1,400.
+- **6,000 parts is the ceiling,** and 1,500 for one designed object. The examples use about 600 to 1,400.
 
 ## AI
 
@@ -36,6 +36,20 @@ Each entry says what was chosen, why, and what was actually read or measured.
 - **The conversation is only ever added to.** This model's thinking blocks are rejected if earlier messages change.
 - **A cut-off reply runs nothing,** because half a tool call can still look valid.
 - **The transcripts' second round fixes real faults.** Each first build was drawn and looked at, and its own mistakes became the correction: a sign hiding the lantern, a path running into the pond, a lamp touching nothing.
+
+## Own objects and the game's look
+
+- **The AI designs objects as lists of parts with `chain`, `ring` and `mirror`,** not as code. A list can be checked, sent back for a change and resized; code from a model would have to be run. Bending chains give tails, horns and arches. Measured: a dragon of 263 parts came from one design call.
+- **A design is written around its own foot and painted with named colors,** so one design can be placed at other sizes and repainted.
+- **A game's look is pictures first, numbers second.** The AI sees up to four pictures of the game, then its paint, materials, roundness and part thickness. Numbers alone can't say "toy" or "storybook".
+- **Paint is only listed when plain parts cover at least 40% of a game.** Cloudwright is nearly all sculpted meshes, and its few plain parts read as "95% yellow". The 40% is a guess.
+- **Every look at a build names what strays from the game:** materials it never uses, and colors further than 20 (CIE Lab) from all of its own. It may keep a small accent on purpose, because a lamp-lit picture misses real colors such as Cloudwright's brass.
+- **One picture is taken in the game's own light,** because that is where the model will stand.
+- **Downloading a model accepts it.** It then joins the game's set, its picture goes along with the next request, and its objects can be reused. Saving every build would teach the AI from its rejects.
+- **Looks and objects live in `~/.asset-studio`,** outside the repository, since they hold pictures of private games.
+- **Tried live on two games:** "a food truck that sells ice cream" became a pastel toy for Prop Panic and a wooden wagon with brass lanterns for Cloudwright. All four models were opened in Studio with no errors.
+
+![Each row: the game, then two models made for it, in Studio](pictures/own-objects/two-games.jpg)
 
 ## Server and page
 

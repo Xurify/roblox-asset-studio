@@ -6,7 +6,7 @@
 import { MATERIALS } from "../web/material-names.js";
 import { TEMPLATE } from "../web/template.js";
 
-export const BACKDROP = [0.93, 0.915, 0.885];
+export const BACKDROP = [1, 0.985, 0.955];
 
 export const PART_CLASSES = ["Part", "WedgePart", "CornerWedgePart", "TrussPart"];
 export const LIGHT_CLASSES = ["PointLight", "SpotLight", "SurfaceLight"];

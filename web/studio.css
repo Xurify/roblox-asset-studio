@@ -1,6 +1,6 @@
 /* The page color is what the renderer's backdrop comes out as, so the model stands in the page and not in a box. */
 :root {
-	--page: #e4e3de;
+	--page: #e3e2de;
 	--card: #f6f4ef;
 	--ink: #2b2723;
 	--soft: #5f584f;

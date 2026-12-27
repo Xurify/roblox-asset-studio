@@ -7,6 +7,7 @@ Private repository https://github.com/Xurify/roblox-asset-studio. It began as **
 - `web/studio.html`, `studio.css`, `studio.js`: the page. `web/kit.html`: the kit sheet at `/kit`.
 - `app/kit/`: the generators. `maker.js` is the workbench they share; `index.js` lists them and checks settings; `sheet.js` picks what the kit sheet shows.
 - `app/recipe.js`: a model as a list of generator calls, and the AI's tools. `app/spec.js`: the parts that become a picture and a `.rbxm`. `app/inspect.js`: finds floating parts and flickering faces.
+- `app/object.js`: objects the AI designs itself. `app/look.js`: measures a game's look and what strays from it. `app/store.js`: saved looks and objects.
 - `app/ai.js`: the build loop. `app/live.js` (Claude) and `app/recorded.js` (transcripts in `examples/`) are its two clients. `app/prompt.js`: the system prompt.
 - `app/render.js`: pictures in headless Chromium.
 - `lune/ModelIO.luau`, `lune/model.luau`: spec to `.rbxm` and back.
