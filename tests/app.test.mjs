@@ -53,6 +53,22 @@ describe("kit", () => {
 		assert.equal(notes.length, 3);
 		assert.deepEqual(validate(model), []);
 	});
+	test("foliage, thatch, moss, lit windows and grass lawns use their refined shapes and Studio-safe materials", () => {
+		const blossom = partsOf(build("tree", { kind: "blossom" }).model).filter((p) => p.name === "Leaves");
+		assert.ok(blossom.length > 0 && blossom.every((p) => p.material === "Snow" && p.shape === "Ball"));
+		const oak = partsOf(build("tree", { kind: "oak" }).model).filter((p) => p.name === "Leaves");
+		assert.ok(oak.length > 0 && oak.every((p) => p.material === "Grass" && p.shape === "Ball"));
+		const thatch = partsOf(build("roof", { material: "thatch", moss: 0.6 }).model);
+		assert.ok(thatch.some((p) => p.name === "Eave" && p.class === "WedgePart"));
+		assert.ok(thatch.some((p) => p.name === "Ridge" && p.shape === "Cylinder"));
+		assert.ok(thatch.filter((p) => p.name === "Moss").every((p) => p.shape === "Ball" || p.shape === "Cylinder"));
+		const litWall = partsOf(build("wall", { openings: [{ kind: "window", x: 0, lit: true }] }).model);
+		const panes = litWall.filter((p) => p.name === "Pane");
+		assert.ok(panes.length > 0 && panes.every((p) => p.material === "Glass" && p.transparency > 0));
+		assert.ok(litWall.some((p) => p.name === "Curtain") && litWall.some((p) => p.name === "Glow" && p.material === "Neon"));
+		assert.ok(partsOf(build("ground", { surface: "grass", width: 30, depth: 30 }).model).some((p) => p.name === "Tuft"));
+		assert.equal(partsOf(build("ground", { surface: "paving", width: 30, depth: 30 }).model).some((p) => p.name === "Tuft"), false);
+	});
 });
 
 describe("inspection", () => {

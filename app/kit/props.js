@@ -11,7 +11,7 @@ export const ground = {
 		soil: { type: "number", min: 0.6, max: 8, default: 1.6, about: "how deep the cut edge shows" },
 	},
 	make(m, s) {
-		const kind = { grass: ["#7d9b4e", "Grass"], dirt: ["#8a6b4d", "Ground"], sand: ["#d9c397", "Sand"], paving: ["#a7a197", "Slate"], rock: ["#8b8780", "Slate"] }[s.surface];
+		const kind = { grass: ["#7a9650", "Grass"], dirt: ["#8a6b4d", "Ground"], sand: ["#d9c397", "Sand"], paving: ["#a7a197", "Slate"], rock: ["#8b8780", "Slate"] }[s.surface];
 		const c = rgb(s.color || kind[0]);
 		const [w, d] = [s.width, s.depth];
 		const base = s.surface === "rock" ? shade(COLORS.stone, 0.8) : COLORS.soil;
@@ -19,14 +19,15 @@ export const ground = {
 		m.block("Soil", [w - 1, s.soil, d - 1], [0, -0.6 - s.soil / 2, 0], base, s.surface === "rock" ? "Slate" : "Ground");
 		// Lumps along the rim, a hair below the top, so the edge isn't a ruler line.
 		for (const [turn, len, off] of [[0, w, d], [180, w, d], [90, d, w], [-90, d, w]]) {
-			const n = Math.max(2, Math.round(len / 4));
+			const n = Math.max(2, Math.round(len / 5.4));
 			for (let i = 0; i < n; i++)
 				m.within([0, 0, 0], [0, turn, 0], () => {
 					const x = -len / 2 + (len * (i + 0.5)) / n;
-					const l = (len / n) * m.range(0.7, 1.15);
-					const out = m.range(0.25, 0.9);
-					m.block("Rim", [Math.min(l, len / n - 0.05), 0.66 * m.range(0.85, 1.1), 1 + out], [x, -0.4 - m.rand() * 0.06, -off / 2 - out / 2 + 0.5], m.vary(c, 0.045), kind[1], [0, m.range(-3, 3), 0]);
-					m.block("Soil", [l * 0.8, s.soil * m.range(0.5, 0.85), 1], [x + m.range(-0.4, 0.4), -0.65 - s.soil * 0.36, -off / 2 + 0.75 - m.range(0, 0.35)], m.vary(base, 0.08), "Ground", [0, m.range(-6, 6), 0]);
+					const l = (len / n) * m.range(0.74, 1.12);
+					const out = m.range(0.24, 0.85);
+					m.block("Rim", [Math.min(l, len / n - 0.05), 0.66 * m.range(0.86, 1.08), 1 + out], [x, -0.4 - m.rand() * 0.06, -off / 2 - out / 2 + 0.5], m.vary(c, 0.045), kind[1], [0, m.range(-3, 3), 0]);
+					if (m.chance(0.58))
+						m.block("Soil", [l * 0.78, s.soil * m.range(0.5, 0.85), 1], [x + m.range(-0.35, 0.35), -0.65 - s.soil * 0.36, -off / 2 + 0.75 - m.range(0, 0.35)], m.vary(base, 0.08), "Ground", [0, m.range(-6, 6), 0]);
 				});
 		}
 		if (s.surface === "paving") {
@@ -34,12 +35,52 @@ export const ground = {
 				for (let z = -d / 2 + 1.5; z < d / 2 - 0.6; z += 3) m.block("Slab", [2.88, 0.12, 2.88], [x, 0.0 + m.range(-0.02, 0.02), z], m.vary(c, 0.045), "Slate");
 			return;
 		}
-		// Broad patches of slightly different color, as thin as a mat.
-		const n = Math.round((w * d) / 55);
+		// Broad overlapping turf patches in subtle warm/olive shades break up flat green lawns (Block avoids cylinder cap stripes).
+		const n = Math.max(2, Math.round((w * d) / 72));
+		const meadowWarm = [174, 178, 98];
+		const meadowEarth = [132, 134, 86];
 		for (let i = 0; i < n; i++) {
-			const p = m.range(1.6, 4.2);
-			const [x, z] = [m.range(-0.5, 0.5) * (w - p * 1.5), m.range(-0.5, 0.5) * (d - p * 1.5)];
-			m.block("Patch", [p, 0.1, p * m.range(0.6, 1)], [x, -0.05 + 0.012 + i * 0.0012, z], m.vary(shade(c, m.range(0.93, 1.06)), 0.03), kind[1], [0, m.range(0, 90), 0], { castShadow: false });
+			const p = m.range(2.4, 5.6);
+			const [x, z] = [m.range(-0.5, 0.5) * Math.max(0.5, w - p * 1.25), m.range(-0.5, 0.5) * Math.max(0.5, d - p * 1.25)];
+			let tone = shade(c, m.range(0.93, 1.05));
+			if (s.surface === "grass") {
+				const roll = m.rand();
+				if (roll < 0.36) tone = mix(c, meadowWarm, m.range(0.08, 0.18));
+				else if (roll < 0.68) tone = mix(c, meadowEarth, m.range(0.08, 0.16));
+				else tone = shade(c, m.range(0.9, 0.97));
+			}
+			m.block("Patch", [p, 0.08, p * m.range(0.65, 0.95)], [x, -0.04 + 0.008 + i * 0.0012, z], m.vary(tone, 0.025), kind[1], [0, m.range(0, 90), 0], { castShadow: false });
+		}
+		if (s.surface !== "grass") return;
+		// A few subtle grass-tuft clumps along the back lawn and outer corners (never clutter, kept clear of floors and front paths).
+		const tufts = Math.min(11, Math.max(3, Math.round((w * d) / 100)));
+		for (let i = 0; i < tufts; i++) {
+			let x = 0;
+			let z = 0;
+			for (let tries = 0; tries < 8; tries++) {
+				const edge = i % 2 === 0 ? "back" : i % 4 === 1 ? "corner" : "side";
+				if (edge === "back") {
+					x = m.range(-0.42, 0.42) * w;
+					z = m.range(0.34, 0.45) * d;
+				} else if (edge === "corner") {
+					x = m.pick([-1, 1]) * m.range(0.35, 0.45) * w;
+					z = m.pick([-1, 1]) * m.range(0.35, 0.45) * d;
+				} else {
+					x = m.pick([-1, 1]) * m.range(0.38, 0.46) * w;
+					z = m.range(-0.26, 0.34) * d;
+				}
+				if (!(z < 0 && Math.abs(x) < w * 0.24)) break;
+			}
+			const baseBlade = m.vary(mix(c, meadowWarm, m.range(0.08, 0.28)), 0.07);
+			const h = m.range(0.56, 0.96);
+			const blades = m.chance(0.55) ? 3 : 2;
+			for (let k = 0; k < blades; k++) {
+				const tall = h * m.range(0.72, 1.06);
+				const turn = (k * 360) / blades + m.range(-28, 28);
+				m.within([x, 0, z], [0, turn, 0], () =>
+					m.wedge("Tuft", [0.13, tall, 0.36], [0, tall * 0.44 - 0.08, -0.09], m.vary(baseBlade, 0.07), "Grass", [-m.range(16, 30), 0, m.range(-10, 10)], { castShadow: false })
+				);
+			}
 		}
 	},
 };
@@ -436,8 +477,8 @@ function heap(m, kind, w, d, y) {
 			m.block("Crust", [size * 1.2, size * 0.3, size * 0.56], [x, h + 0.13, z], shade(c, 1.14), "Sand", [0, m.range(-7, 7), 0]);
 		}
 		else if (kind === "greens") {
-			m.block("Leaves", [size, size * 0.8, size], [x, h, z], c, "LeafyGrass", [m.range(-20, 20), m.range(0, 90), m.range(-20, 20)]);
-			m.block("Leaves", [size * 0.7, size * 0.9, size * 0.7], [x, h + 0.05, z], shade(c, 1.12), "LeafyGrass", [m.range(-20, 20), m.range(0, 90), m.range(-20, 20)]);
+			m.ball("Leaves", size * m.near(0.08), [x, h, z], c, "Grass");
+			m.ball("Leaves", size * 0.72, [x + m.range(-0.08, 0.08), h + 0.08, z + m.range(-0.08, 0.08)], shade(c, 1.12), "Grass");
 		} else {
 			m.ball("Fruit", size * m.near(0.07), [x, h, z], c, "SmoothPlastic");
 			if (kind === "pumpkins") m.block("Stalk", [0.12, 0.24, 0.12], [x, h + size * 0.52, z], rgb("#6b7040"), "Wood", [0, 0, 12]);

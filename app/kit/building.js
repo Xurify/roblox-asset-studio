@@ -1,4 +1,4 @@
-import { COLORS, aged, drum, mix, mossOn, rad, rgb, shade } from "./maker.js";
+import { COLORS, aged, drum, mix, mossCluster, mossOn, rad, rgb, shade } from "./maker.js";
 
 // ---- windows and doors: origin at the middle of the opening's foot, outside face toward -Z -------------------
 
@@ -24,20 +24,58 @@ export function windowUnit(m, { w, h, t = 0.8, arch = false, frame, trim, lit = 
 	const face = -t / 2;
 	const square = arch ? h - w / 2 : h;
 	const wood = (k = 1) => aged(m, shade(frame, k), age);
-	const pane = lit ? rgb("#e9b266") : mix(COLORS.glass, [70, 88, 96], 0.35);
-	const paneMat = lit ? "Neon" : "Glass";
-	const glassExtra = lit ? {} : { transparency: 0.25, reflectance: 0.12 };
-	const zPane = face + 0.34;
-	const back = lit ? shade(rgb("#8a5a34"), 1) : rgb("#3b4247");
-	// A dark or warm board behind the glass, so a window never looks through an empty shell.
-	m.block("Behind", [w, square, 0.28], [0, square / 2, zPane + 0.17], back, "SmoothPlastic");
-	const glass = m.block("Pane", [w - 0.06, square - 0.06, 0.1], [0, square / 2, zPane], pane, paneMat, undefined, glassExtra);
-	if (arch) {
-		spandrel(m, w, square, face, t, fill);
-		m.cylinder("Behind", w, 0.28, [0, square, zPane + 0.165], back, "SmoothPlastic", "z");
-		m.cylinder("Pane", w - 0.06, 0.08, [0, square, zPane], pane, paneMat, "z", glassExtra);
+	const zPane = face + (lit ? 0.26 : 0.34);
+	let glass;
+	if (lit) {
+		// Recessed warm room behind real glass: shaded ceiling, parted curtains, warm glowing interior and lamp/sill hints.
+		const zBack = zPane + 0.34;
+		const lowerWall = rgb("#cf9149");
+		const upperWall = rgb("#8c5a2e");
+		const drapeColor = rgb("#e8d7b4");
+		m.block("Behind", [w, square, 0.12], [0, square / 2, zBack], lowerWall, "SmoothPlastic");
+		if (arch) {
+			spandrel(m, w, square, face, t, fill);
+			// Set the arch cylinder just behind the main wall so its bottom half never cuts across the room below.
+			m.cylinder("Behind", w, 0.12, [0, square, zBack + 0.04], rgb("#a66f38"), "SmoothPlastic", "z");
+		}
+		// Shaded upper wall/ceiling depth band inside the room (skipped on arches so the arch glows warmly above).
+		if (!arch) {
+			const ceilH = Math.max(0.28, square * 0.24);
+			m.block("Interior", [w - 0.08, ceilH, 0.07], [0, square - ceilH / 2, zBack - 0.055], upperWall, "SmoothPlastic");
+		}
+		// Warm glowing hearth/lamp core inside the room instead of filling the whole pane flat yellow.
+		const lampX = m.range(-0.1, 0.1) * w;
+		const glowW = Math.max(0.45, w * 0.62);
+		const glowH = Math.max(0.45, square * 0.58);
+		m.block("Glow", [glowW, glowH, 0.06], [lampX * 0.5, Math.max(glowH * 0.5, square * 0.38), zBack - 0.07], rgb("#ebb05c"), "Neon", undefined, { castShadow: false });
+		// Parted cream-linen curtains on left and right plus a neat top valance (on square windows) frame the warm room.
+		const cw = Math.max(0.24, w * 0.21);
+		for (const side of [-1, 1]) {
+			m.block("Curtain", [cw, square * 0.96, 0.07], [side * (w / 2 - cw * 0.5 - 0.04), square * 0.49, zPane + 0.13], m.vary(drapeColor, 0.035), "Fabric", [0, 0, side * -3], { castShadow: false });
+		}
+		if (!arch) {
+			m.block("Curtain", [w - 0.12, Math.max(0.22, square * 0.13), 0.08], [0, square - Math.max(0.11, square * 0.065), zPane + 0.12], m.vary(shade(drapeColor, 0.95), 0.03), "Fabric", undefined, { castShadow: false });
+		}
+		// Subtle dark interior sill/tabletop edge and a small silhouetted tabletop object (candle/bottle) inside the room.
+		m.block("Interior", [w - 0.18, Math.max(0.16, square * 0.09), 0.08], [0, Math.max(0.08, square * 0.045), zPane + 0.16], rgb("#4c311d"), "Wood", undefined, { castShadow: false });
+		m.cylinder("Interior", Math.min(0.22, w * 0.09), Math.min(0.42, square * 0.18), [lampX + w * 0.14, Math.max(0.22, square * 0.14), zPane + 0.17], rgb("#3d2616"), "SmoothPlastic", "y", { castShadow: false });
+		// Semi-transparent glass pane in front keeps specular reflections while letting the warm room read through.
+		glass = m.block("Pane", [w - 0.06, square - 0.06, 0.07], [0, square / 2, zPane], rgb("#ffe5ba"), "Glass", undefined, { transparency: 0.66, reflectance: 0.14 });
+		if (arch) m.cylinder("Pane", w - 0.06, 0.06, [0, square, zPane], rgb("#ffe5ba"), "Glass", "z", { transparency: 0.66, reflectance: 0.14 });
+		m.light(glass, COLORS.glow, { kind: "SurfaceLight", face: "Front", range: 11, brightness: 0.9, angle: 110 });
+	} else {
+		const pane = mix(COLORS.glass, [70, 88, 96], 0.35);
+		const glassExtra = { transparency: 0.25, reflectance: 0.12 };
+		const back = rgb("#3b4247");
+		// A dark board behind the glass, so a window never looks through an empty shell.
+		m.block("Behind", [w, square, 0.28], [0, square / 2, zPane + 0.17], back, "SmoothPlastic");
+		glass = m.block("Pane", [w - 0.06, square - 0.06, 0.1], [0, square / 2, zPane], pane, "Glass", undefined, glassExtra);
+		if (arch) {
+			spandrel(m, w, square, face, t, fill);
+			m.cylinder("Behind", w, 0.28, [0, square, zPane + 0.165], back, "SmoothPlastic", "z");
+			m.cylinder("Pane", w - 0.06, 0.08, [0, square, zPane], pane, "Glass", "z", glassExtra);
+		}
 	}
-	if (lit) m.light(glass, COLORS.glow, { kind: "SurfaceLight", face: "Front", range: 11, brightness: 0.9, angle: 110 });
 	for (const x of [-1, 1]) m.block("Jamb", [f, square, 0.42], [x * (w / 2 - f / 2 + 0.03), square / 2, face + 0.12], wood(), "Wood");
 	if (!arch) m.block("Head", [w + 0.7, 0.36, 0.56], [0, h + 0.16, face + 0.06], trim ? m.vary(trim, 0.04) : wood(0.94), trim ? "Slate" : "Wood");
 	else archPieces(m, w - 0.02, square, face + 0.06, 0.5, 0.36, trim || frame, trim ? "Slate" : "Wood");
@@ -64,12 +102,17 @@ export function windowUnit(m, { w, h, t = 0.8, arch = false, frame, trim, lit = 
 	if (box) {
 		m.block("Window box", [w + 0.3, 0.55, 0.72], [0, -0.48, face - 0.42], aged(m, shade(frame, 0.9), age), "Wood");
 		m.block("Soil", [w + 0.1, 0.1, 0.5], [0, -0.2, face - 0.5], COLORS.soil, "Ground");
-		const n = Math.round(w * 2.2);
+		const n = Math.max(4, Math.round(w * 2.4));
 		for (let i = 0; i < n; i++) {
-			const x = -w / 2 + (w * (i + 0.5)) / n;
-			const y = m.range(0.02, 0.2);
-			m.block("Leaves", [0.55, 0.5, 0.5], [x, y - 0.12, face - 0.52 + m.range(-0.1, 0.1)], m.vary(COLORS.leaf, 0.1), "LeafyGrass", [m.range(-30, 30), m.range(0, 90), 0]);
-			m.block("Bloom", [0.3, 0.26, 0.3], [x + m.range(-0.1, 0.1), y + 0.18, face - 0.6 + m.range(-0.15, 0.1)], m.vary(rgb(bloom), 0.09), "SmoothPlastic", [m.range(-20, 20), m.range(0, 90), 0]);
+			const x = -w / 2 + (w * (i + m.range(0.25, 0.75))) / n;
+			const d = m.range(0.36, 0.62);
+			const y = -0.1 + d * 0.26 + m.range(-0.04, 0.08);
+			const z = face - 0.5 + m.range(-0.14, 0.1);
+			m.ball("Leaves", d, [x, y, z], m.vary(shade(COLORS.leaf, m.range(0.9, 1.12)), 0.08), "Grass", { castShadow: false });
+			if (m.chance(0.75)) {
+				const b = m.range(0.18, 0.28);
+				m.ball("Bloom", b, [x + m.range(-0.16, 0.16), y + d * 0.34 + m.range(-0.04, 0.08), z - m.range(0.04, 0.14)], m.vary(rgb(bloom), 0.1), "SmoothPlastic", { castShadow: false });
+			}
 		}
 	}
 }
@@ -99,7 +142,9 @@ export function doorUnit(m, { w, h, t = 0.8, arch = false, color, frame, trim, g
 	m.block("Handle", [0.13, 0.34, 0.14], [w * 0.33, square * 0.48, z - 0.2], shade(COLORS.iron, 1.2), "Metal");
 	if (glazed) {
 		m.block("Pane frame", [w * 0.52, w * 0.52, 0.16], [0, square * 0.6, z - 0.1], aged(m, shade(color, 0.85), age), "Wood");
-		m.block("Pane", [w * 0.4, w * 0.4, 0.1], [0, square * 0.6, z - 0.15], rgb("#d8a765"), "Neon");
+		m.block("Behind", [w * 0.4, w * 0.4, 0.08], [0, square * 0.6, z - 0.11], rgb("#8d5b32"), "SmoothPlastic");
+		m.block("Glow", [w * 0.24, w * 0.24, 0.06], [0, square * 0.57, z - 0.135], rgb("#eab060"), "Neon", undefined, { castShadow: false });
+		m.block("Pane", [w * 0.4, w * 0.4, 0.06], [0, square * 0.6, z - 0.16], rgb("#f0deb8"), "Glass", undefined, { transparency: 0.55, reflectance: 0.14 });
 		m.block("Bar", [0.09, w * 0.4, 0.1], [0, square * 0.6, z - 0.18], shade(color, 0.8), "Wood");
 		m.block("Bar", [w * 0.4, 0.09, 0.09], [0, square * 0.6, z - 0.18], shade(color, 0.8), "Wood");
 	}
@@ -369,13 +414,68 @@ const ROOFING = {
 	shingle: { material: "Wood", color: "#7a5a42", run: 1.35, piece: [0.9, 1.7], thick: 0.16, vary: 0.1 },
 	tile: { material: "Slate", color: "#a85a41", run: 1.25, piece: [0.95, 1.25], thick: 0.22, vary: 0.08 },
 	slate: { material: "Slate", color: "#5d666d", run: 1.3, piece: [1.1, 1.9], thick: 0.14, vary: 0.07 },
-	thatch: { material: "Grass", color: "#b89a5e", run: 2.1, piece: [2.2, 3.6], thick: 0.55, vary: 0.05 },
+	thatch: { material: "Grass", color: "#c2a362", run: 2.1, piece: [4.2, 6.8], thick: 0.56, vary: 0.045 },
 	planks: { material: "Wood", color: "#7d6048", run: 2.6, piece: [0.9, 1.3], thick: 0.16, vary: 0.09 },
 };
+
+// Layered bundled reed thatch: thick under-coat recessed from the eave, continuous feathered reed tiers and a ragged eave fringe.
+function thatchSlope(m, long, color, age, moss, span) {
+	const r = ROOFING.thatch;
+	const straw = mix(color, COLORS.grey, age * 0.22);
+	const rows = Math.max(4, Math.round(long / 2.0));
+	const run = long / rows;
+	const [a0, b0] = span(0);
+	const [a1, b1] = span(1);
+	const underW = Math.min(b0 - a0, b1 - a1);
+	// Continuous under-layer stops short of z = 0 so the ragged sheaves define the entire eave edge.
+	if (underW > 0.5 && long > 1) {
+		m.block("Roofing", [underW + 0.05, 0.34, long - 0.55], [(a0 + b0) / 2, 0.31, long / 2 + 0.28], m.vary(shade(straw, 0.84), 0.03), "Grass");
+	}
+	// Bottom course (i = 0) IS the ragged, feathered reed eave: narrow overlapping sheaves of varied reach and thickness.
+	const eaveW = b0 - a0;
+	const sheaves = Math.max(5, Math.round(eaveW / 1.35));
+	const step = eaveW / sheaves;
+	for (let k = 0; k < sheaves; k++) {
+		const cx = a0 + step * (k + 0.5);
+		const reach = m.range(0.08, 0.5);
+		const sheafLen = Math.min(long * 0.65, run * m.range(1.18, 1.44) + reach);
+		const thick = r.thick * m.range(0.68, 0.94);
+		const tone = m.vary(shade(straw, m.range(0.85, 0.96)), 0.045);
+		// Slight Y stagger prevents coplanar shimmer while varied reach creates a natural ragged straw bottom edge.
+		m.wedge("Eave", [step * m.range(1.04, 1.18), thick, sheafLen], [cx, 0.18 + thick * 0.44 + (k % 2) * 0.025, sheafLen / 2 - reach], tone, "Grass", [m.range(1.5, 4.5), 180 + m.range(-1.6, 1.6), 0]);
+	}
+	// Upper overlapping reed tiers: continuous full-width feathered wedges with organic pitch/depth stagger, zero tile seams.
+	for (let i = 1; i < rows; i++) {
+		const [a, b] = span((i + 0.45) / rows);
+		const width = b - a;
+		if (width < 0.4) continue;
+		const segs = width > 26 ? Math.ceil(width / 16) : 1;
+		const segW = width / segs;
+		const zMid = (i + 0.45) * run;
+		const courseThick = r.thick * m.range(0.84, 0.98);
+		for (let k = 0; k < segs; k++) {
+			const cx = a + segW * (k + 0.5);
+			const lap = segs > 1 ? 0.3 : 0.06;
+			const tone = m.vary(shade(straw, 0.9 + (i / rows) * 0.12 + m.range(-0.02, 0.02)), 0.03);
+			const yOff = 0.2 + courseThick * 0.46 + (k % 2) * 0.018;
+			m.wedge("Roofing", [segW + lap, courseThick, run * m.range(1.38, 1.54)], [cx, yOff, zMid - m.range(0, 0.14)], tone, "Grass", [m.range(-1.2, 1.2), 180 + m.range(-0.5, 0.5), 0]);
+		}
+	}
+	// Soft organic moss colonies nestled onto the thatch tiers, creeping up from the damp eaves.
+	const colonies = Math.round(moss * long * eaveW * 0.058);
+	for (let i = 0; i < colonies; i++) {
+		const k = m.rand() ** 1.65 * 0.78 + 0.08;
+		const [a, b] = span(k);
+		if (b - a < 1.2) continue;
+		const s = m.range(0.7, 1.25);
+		mossCluster(m, [m.range(a + 0.6, b - 0.6), 0.23 + r.thick * 0.6, k * long], s, [m.range(-5, 5), m.range(0, 360), m.range(-5, 5)], { deep: true, tufts: m.chance(0.55) ? 4 : 3 });
+	}
+}
 
 // One slope of roofing. Local frame: the eave at the origin, the slope rising toward +Z, X across.
 // `span(k)` gives [left, right] at height k (0 eave, 1 ridge), so hips can narrow as they climb.
 function slope(m, long, kind, color, age, moss, span) {
+	if (kind === "thatch") return thatchSlope(m, long, color, age, moss, span);
 	const r = ROOFING[kind];
 	const rows = Math.max(2, Math.round(long / r.run));
 	const run = long / rows;
@@ -396,13 +496,14 @@ function slope(m, long, kind, color, age, moss, span) {
 			m.block("Roofing", [w - 0.03, r.thick * m.near(0.12), run * 1.24], [(cuts[k] + cuts[k + 1]) / 2, 0.17 + r.thick * 0.55, (i + 0.5) * run - 0.06 - m.range(0, 0.06 + age * 0.1)], m.vary(shade(mix(color, COLORS.grey, age * 0.25), worn), r.vary * (0.6 + age * 0.8)), r.material, [lift, m.range(-0.6, 0.6) * (0.4 + age), 0]);
 		}
 	}
-	const n = Math.round(moss * long * (span(0)[1] - span(0)[0]) * 0.11);
-	for (let i = 0; i < n; i++) {
+	const colonies = Math.round(moss * long * (span(0)[1] - span(0)[0]) * 0.045);
+	for (let i = 0; i < colonies; i++) {
 		// Moss creeps up from the eaves, where the damp stays.
-		const k = m.rand() ** 1.7 * 0.92 + 0.02;
+		const k = m.rand() ** 1.7 * 0.88 + 0.04;
 		const [a, b] = span(k);
-		const s = m.range(0.6, 1.5);
-		m.block("Moss", [s, 0.24, s * m.range(0.5, 0.8)], [m.range(a + 0.5, b - 0.5), 0.2 + r.thick * 1.08, k * long], m.vary(COLORS.moss, 0.13), "LeafyGrass", [lift, m.range(-30, 30), 0]);
+		if (b - a < 1.2) continue;
+		const s = m.range(0.55, 1.1);
+		mossCluster(m, [m.range(a + 0.5, b - 0.5), 0.19 + r.thick * 1.06, k * long], s, [lift, m.range(0, 360), 0], { deep: false, tufts: 3 });
 	}
 }
 
@@ -468,16 +569,36 @@ export const roof = {
 		const eave = s.width / 2 + oh;
 		const top = rise - drop;
 		if (s.type === "gable") {
+			const isThatch = s.material === "thatch";
 			for (const turn of [0, 180])
 				m.within([0, -drop, 0], [0, turn, 0], () =>
 					m.within([0, 0, -halfRun], [-s.pitch, 0, 0], () => {
-						m.block("Deck", [eave * 2 - 0.16, 0.2, long], [0, 0.08, long / 2], shade(trim, 0.85), "WoodPlanks");
+						m.block("Deck", [eave * 2 - (isThatch ? 0.5 : 0.16), 0.2, long - (isThatch ? 0.35 : 0)], [0, 0.08, long / 2 + (isThatch ? 0.18 : 0)], shade(trim, 0.85), "WoodPlanks");
 						slope(m, long, s.material, color, s.age, s.moss, () => [-eave, eave]);
-						for (const x of [-1, 1]) m.block("Barge board", [0.24, 0.8, long + 0.16], [x * (eave + 0.05 + turn / 9000), 0.1, long / 2 - 0.02], wood(1.05), "Wood");
-						m.block("Fascia", [eave * 2 - 0.05, 0.4, 0.2], [0, -0.03, 0.07], wood(0.95), "Wood");
+						if (isThatch) {
+							// Thatch overhangs softly past recessed gable timber instead of crisp bargeboards and fascia.
+							for (const x of [-1, 1]) m.block("Barge board", [0.22, 0.64, long - 0.2], [x * (eave - 0.26 + turn / 9000), -0.02, long / 2 + 0.1], wood(1.05), "Wood");
+						} else {
+							for (const x of [-1, 1]) m.block("Barge board", [0.24, 0.8, long + 0.16], [x * (eave + 0.05 + turn / 9000), 0.1, long / 2 - 0.02], wood(1.05), "Wood");
+							m.block("Fascia", [eave * 2 - 0.05, 0.4, 0.2], [0, -0.03, 0.07], wood(0.95), "Wood");
+						}
 					}));
-			const n = Math.round((eave * 2) / 1.8);
-			for (let i = 0; i < n; i++) m.block("Ridge", [(eave * 2) / n + 0.04, 0.3, 0.95], [-eave + (eave * 2 * (i + 0.5)) / n, top + 0.36 + own.thick * 0.45, 0], m.vary(shade(color, 0.86), 0.07), own.material, [0, 0, m.range(-1, 1)]);
+			if (isThatch) {
+				// Soft rounded straw ridge bolster with subtle bundled segments and weathered hazel binding spars.
+				const straw = mix(color, COLORS.grey, s.age * 0.22);
+				const segs = Math.max(4, Math.round((eave * 2) / 3.2));
+				const segLen = (eave * 2 + 0.3) / segs;
+				for (let i = 0; i < segs; i++) {
+					const rx = -eave - 0.15 + segLen * (i + 0.5);
+					const d = m.range(1.16, 1.32);
+					m.cylinder("Ridge", d, segLen + 0.28, [rx, top + 0.48 + (i % 2) * 0.03, 0], m.vary(shade(straw, 0.9), 0.045), "Grass", "x");
+				}
+				// Rounded end caps soften the gable ridge ends.
+				for (const side of [-1, 1]) m.ball("Ridge", 1.18, [side * (eave + 0.06), top + 0.46, 0], m.vary(shade(straw, 0.88), 0.04), "Grass");
+			} else {
+				const n = Math.round((eave * 2) / 1.8);
+				for (let i = 0; i < n; i++) m.block("Ridge", [(eave * 2) / n + 0.04, 0.3, 0.95], [-eave + (eave * 2 * (i + 0.5)) / n, top + 0.36 + own.thick * 0.45, 0], m.vary(shade(color, 0.86), 0.07), own.material, [0, 0, m.range(-1, 1)]);
+			}
 			if (s.gable_finish !== "open")
 				for (const x of [-1, 1]) {
 					const inner = (s.depth / 2) * Math.tan(rad(s.pitch));
