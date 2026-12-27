@@ -97,13 +97,43 @@ You need [Node](https://nodejs.org) 20 or newer and [Lune](https://lune-org.gith
 
 ```bash
 npm install
-npx playwright install chromium   # takes the pictures Claude checks its work with
+```
+
+Claude checks its work with pictures, taken in Chrome or Edge. If you have neither, run `npx playwright install chromium`.
+
+Then pick how Claude should work for you:
+
+| | In Claude Code | In the browser app |
+|---|---|---|
+| **Needs** | Your Claude plan, no API key | An API key |
+| **Paid by** | Your plan's usage limits | Each build, billed to the key |
+| **You see** | Pictures in the chat | The model growing as it is built |
+| **Match your game** | Yes | Yes |
+| **Redesign an area** | Not yet | Yes |
+| **Saves** | `.rbxm`, or `.luau` code | `.rbxm`, or the whole place |
+
+### In Claude Code, without an API key
+
+```bash
+claude mcp add --scope user asset-studio -- node /full/path/to/roblox-asset-studio/bin/mcp.mjs
+```
+
+Then ask in any project: *"Use asset-studio to make a market stall and save it in this game."* Other AI apps that support local MCP servers can run the same command.
+
+- **Go on later.** Models are kept, so "make yesterday's stall older, with moss" works in a new chat.
+- **Match your game.** Open it once in the browser app and press **Match this game's look**. That needs no key either.
+- **Save as code.** A `.luau` file is a ModuleScript that builds the same parts, for games made only from code.
+- **Check who pays.** If `ANTHROPIC_API_KEY` is set where Claude Code runs, Claude Code may bill that key instead of your plan.
+
+### In the browser app
+
+```bash
 node bin/studio.mjs               # then open the address it prints
 ```
 
 That already gives you five recorded examples to build, change and download.
 
-**To use your own words,** set a [Claude API key](https://platform.claude.com/settings/keys) before the last command:
+**To use your own words here,** set a [Claude API key](https://platform.claude.com/settings/keys) before that command:
 
 ```bash
 export ANTHROPIC_API_KEY=...      # macOS, Linux, Git Bash
@@ -129,8 +159,8 @@ $env:ANTHROPIC_API_KEY = "..."    # Windows PowerShell
 ### Time, cost and privacy
 
 - **Time:** the hut took 51 seconds. Things Claude had to design from nothing took two to four minutes.
-- **Cost:** each build is billed to your key. Matching a game and designing new objects cost more, because Claude sees more pictures and writes more.
-- **Privacy:** the app only answers your own computer. A build sends Claude your words, pictures of the model and, if you picked a game, its pictures.
+- **Cost:** in the browser app, each build is billed to your key. In Claude Code, it counts toward your plan. Matching a game and designing new objects cost more, because Claude sees more pictures and writes more.
+- **Privacy:** the app and the MCP server only answer your own computer. A build sends Claude your words, pictures of the model and, if you picked a game, its pictures.
 
 ## How it works
 

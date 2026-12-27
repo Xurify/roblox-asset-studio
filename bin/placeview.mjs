@@ -13,6 +13,7 @@ import path from "node:path";
 import os from "node:os";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { launch } from "../app/browser.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
@@ -100,13 +101,7 @@ const MIME = { ".js": "text/javascript", ".html": "text/html", ".json": "applica
 
 async function shoot(scenePath, o, outDir) {
 	const { chromium } = await loadPlaywright();
-	const launch = (args) => chromium.launch({ headless: true, args });
-	let browser;
-	try {
-		browser = await launch(["--use-angle=default", "--enable-gpu-rasterization", "--ignore-gpu-blocklist"]);
-	} catch {
-		browser = await launch(["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]);
-	}
+	const browser = await launch(chromium);
 	const [w, h] = o.size;
 	const page = await browser.newPage({ viewport: { width: w, height: h } });
 	const errors = [];

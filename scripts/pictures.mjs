@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
+import { launch } from "../app/browser.js";
 import { createServer } from "../app/server.mjs";
 import { ROOT, closeRenderer, takePictures } from "../app/render.js";
 import { runBuild } from "../app/ai.js";
@@ -18,7 +19,7 @@ const wants = (k) => !want.length || want.includes(k);
 const server = createServer({ examplePause: 0, env: { ASSET_STUDIO_HOME: path.join(ROOT, "out", "home") } });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const home = `http://localhost:${server.address().port}`;
-const browser = await chromium.launch();
+const browser = await launch(chromium);
 const dir = (name) => {
 	const d = path.join(OUT, name);
 	fs.mkdirSync(d, { recursive: true });

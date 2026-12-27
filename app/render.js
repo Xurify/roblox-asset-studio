@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { launch } from "./browser.js";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
@@ -14,12 +15,7 @@ export const MIME = { ".js": "text/javascript", ".html": "text/html; charset=utf
 let shared;
 async function open() {
 	const { chromium } = await import("playwright");
-	let browser;
-	try {
-		browser = await chromium.launch({ args: ["--use-angle=default", "--enable-gpu-rasterization", "--ignore-gpu-blocklist"] });
-	} catch {
-		browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-	}
+	const browser = await launch(chromium);
 	const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
 	await page.route(BASE + "/**", (route) => {
 		const url = new URL(route.request().url());

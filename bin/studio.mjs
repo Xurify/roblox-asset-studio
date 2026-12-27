@@ -16,7 +16,7 @@ server.on("error", (e) => {
 });
 server.on("listening", () => {
 	console.log(`Asset Studio: http://localhost:${server.address().port}`);
-	if (!hasKey()) console.log("ANTHROPIC_API_KEY isn't set, so only the recorded examples can build.");
+	if (!hasKey()) console.log("ANTHROPIC_API_KEY isn't set, so only the recorded examples can build here. To build without a key, use Claude Code: see README.md.");
 });
 server.listen(wanted, "127.0.0.1");
 for (const s of ["SIGINT", "SIGTERM"])

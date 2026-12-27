@@ -36,7 +36,7 @@ function closeUps(doc, model) {
 }
 
 // The game the model is for: its pictures, its numbers, and what was already made for it.
-function lookBlocks(look) {
+export function lookBlocks(look) {
 	return [
 		text(describeLook(look)),
 		...look.pictures.flatMap((p, i) => [text(`The game, picture ${i + 1}:`), image(p)]),
@@ -68,6 +68,20 @@ async function inPlace(area, doc, model, takePictures) {
 	const views = viewsOf(area, Math.max(8, max[1]));
 	const shots = await takePictures(compose(area, goneOf(area, doc).parts, model, 160), views, { width: 900, height: 680, bin: area.place.bin });
 	return shots.flatMap((p) => [text(`Your work, ${p.name}:`), picture(p)]);
+}
+
+// What the AI gets to judge its work by: pictures, measured faults, and what strays from the game.
+export async function review({ doc, takePictures, look: game, area }) {
+	const model = buildModel(doc);
+	const found = [...(area ? areaFaults(area, doc, model) : []), ...faults(doc, model, area && footing(area))];
+	const off = game ? strays(game, model) : [];
+	const near = closeUps(doc, model);
+	return [
+		...(area ? await inPlace(area, doc, model, takePictures) : []),
+		...(doc.pieces.length ? await look(doc, takePictures, area ? ["left", "back", ...near] : [...VIEWS, ...near]) : []),
+		...(!area && game?.measured?.light.lighting ? [text("In the game's own light:"), ...(await takePictures({ ...toScene(model), ...game.measured.light }, ["left"], { width: 900, height: 680 })).map(picture)] : []),
+		text(`${partsOf(model).length} parts. ${found.length ? `Faults:\n- ${found.slice(0, 20).join("\n- ")}` : "No faults measured."}${game ? `\nAgainst the game: ${off.length ? `\n- ${off.join("\n- ")}\nKeep one of these only if it is a deliberate small accent.` : "colors and materials fit."}\nCompare with the game's pictures: would it belong there, in shape, chunkiness, detail and color?` : ""}${area ? "\nIn place: does it sit on the ground, meet what is around it, leave ways to walk through, and hold up against its neighbors in detail and scale?" : ""}`),
+	];
 }
 
 // Builds a new model, or changes `doc`. `emit` gets { type: "status", text } and { type: "model", doc }.
@@ -125,19 +139,9 @@ export async function runBuild({ instruction, doc: start, client, takePictures, 
 		looked++;
 		stale = false;
 		emit({ type: "status", text: "Checking it from all sides" });
-		const model = buildModel(doc);
-		const found = [...(area ? areaFaults(area, doc, model) : []), ...faults(doc, model, area && footing(area))];
-		const off = game ? strays(game, model) : [];
-		const near = closeUps(doc, model);
-		messages.push({
-			role: "user",
-			content: [
-				...(area ? await inPlace(area, doc, model, takePictures) : []),
-				...(doc.pieces.length ? await look(doc, takePictures, area ? ["left", "back", ...near] : [...VIEWS, ...near]) : []),
-				...(!area && game?.measured?.light.lighting ? [text("In the game's own light:"), ...(await takePictures({ ...toScene(model), ...game.measured.light }, ["left"], { width: 900, height: 680 })).map(picture)] : []),
-				{ type: "text", text: `${partsOf(model).length} parts. ${found.length ? `Faults:\n- ${found.slice(0, 20).join("\n- ")}` : "No faults measured."}${game ? `\nAgainst the game: ${off.length ? `\n- ${off.join("\n- ")}\nKeep one of these only if it is a deliberate small accent.` : "colors and materials fit."}\nCompare with the game's pictures: would it belong there, in shape, chunkiness, detail and color?` : ""}${area ? "\nIn place: does it sit on the ground, meet what is around it, leave ways to walk through, and hold up against its neighbors in detail and scale?" : ""}\nThis is look ${looked} of ${rounds}. Fix what is wrong, or finish.` },
-			],
-		});
+		const seen = await review({ doc, takePictures, look: game, area });
+		seen.at(-1).text += `\nThis is look ${looked} of ${rounds}. Fix what is wrong, or finish.`;
+		messages.push({ role: "user", content: seen });
 	}
 	// In an area, taking things out is a design too, as long as it was meant.
 	if (!doc.pieces.length && !doc.keep) throw new BuildError(said || "Nothing was built. Try describing one thing, such as a market stall.");

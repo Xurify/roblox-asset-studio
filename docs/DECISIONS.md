@@ -46,6 +46,16 @@ Each entry says what was chosen, why, and what was actually read or measured.
 - **A cut-off reply runs nothing,** because half a tool call can still look valid.
 - **The transcripts' second round fixes real faults.** Each first build was drawn and looked at, and its own mistakes became the correction: a sign hiding the lantern, a path running into the pond, a lamp touching nothing.
 
+## Claude Code, without an API key
+
+- **An MCP server beside the browser app, not instead of it.** The owner asked for the API key to be optional. The AI app that is connected does the thinking, so the server never calls Claude; a test follows its imports to make sure. The browser app stays for watching a build, for redesigning an area, and for people without such an AI app.
+- **Six tools, not one for each piece.** The 33 pieces' settings are about 38,000 characters, and an AI app may load every tool's description into every chat. `kit_guide` gives the settings of only the pieces asked for, and `build` takes many steps at once, which saves round trips. Against it: the settings of a step are checked by us and not by the AI app.
+- **A model can't be saved until it was looked at as it is now.** In the app, the loop forces that check; here it can only be a rule of `save_model`. How many looks to take is left to the AI.
+- **Models are kept in `~/.asset-studio/models`,** so a new chat can go on with one. Nothing deletes them yet; each is a few kilobytes.
+- **`.luau` as a second format,** because some games build everything from code. Parts are lines of numbers in one text: as a table, the strict type check gave up with "Code is too complex to typecheck". A script holds 200,000 characters, so the largest models only fit in a `.rbxm`.
+- **Pictures fall back to the installed Chrome, then Edge.** Playwright wants one exact version of its own browser, and a missing one would leave the AI blind.
+- **Redesigning an area isn't in it yet,** because the area is marked by dragging on the page.
+
 ## Own objects and the game's look
 
 - **The AI designs objects as lists of parts with `chain`, `ring` and `mirror`,** not as code. A list can be checked, sent back for a change and resized; code from a model would have to be run. Bending chains give tails, horns and arches. Measured: a dragon of 263 parts came from one design call.

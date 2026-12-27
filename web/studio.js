@@ -256,7 +256,7 @@ function refresh() {
 	$("go").hidden = busy;
 	$("stop").hidden = !busy;
 	$("note").hidden = state.ready || busy;
-	$("note").textContent = m || opened ? "To use your own words, set ANTHROPIC_API_KEY and restart." : "No ANTHROPIC_API_KEY is set, so only these examples can be built.";
+	$("note").textContent = m || opened ? "To use your own words here, set ANTHROPIC_API_KEY and restart. Claude Code needs no key: see the README." : "No ANTHROPIC_API_KEY is set, so only these examples can be built here. Claude Code needs no key: see the README.";
 
 	if (!state.looks.some((l) => l.id === look)) look = "";
 	const game = state.looks.find((l) => l.id === look);
