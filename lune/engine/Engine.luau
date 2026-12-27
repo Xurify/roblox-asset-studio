@@ -1213,8 +1213,10 @@ local function installInstanceShims()
 
 	-- Lighting helpers
 	local function sunDirection(lighting)
-		local t = (safeGet(lighting, "ClockTime", 14) - 6) / 24 * math.pi * 2
-		return Vector3.new(math.cos(t) * 0.3, math.sin(t), math.cos(t)).Unit
+		-- Measured in Studio by the-bus-game: z = sin(latitude - 23.5), and round that axis it goes once a day.
+		local h = (safeGet(lighting, "ClockTime", 14) - 12) / 24 * math.pi * 2
+		local tilt = math.rad(safeGet(lighting, "GeographicLatitude", 41.733) - 23.5)
+		return Vector3.new(-math.sin(h) * math.cos(tilt), math.cos(h) * math.cos(tilt), math.sin(tilt))
 	end
 	impl("Lighting", "GetSunDirection", sunDirection)
 	impl("Lighting", "GetMoonDirection", function(self)

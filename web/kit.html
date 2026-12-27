@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>The kit</title>
+		<style>
+			body {
+				margin: 0;
+				background: #d9d6ce;
+				color: #2b2723;
+				font: 15px/1.4 system-ui, sans-serif;
+			}
+			main {
+				max-width: 1500px;
+				margin: 0 auto;
+				padding: 28px 24px 60px;
+			}
+			h1 {
+				font-size: 24px;
+				margin: 0 0 4px;
+			}
+			h2 {
+				font-size: 14px;
+				margin: 0;
+				color: #2b2723;
+			}
+			p {
+				margin: 0;
+				color: #625b53;
+			}
+			#sheet {
+				margin-top: 24px;
+				display: grid;
+				grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+				gap: 12px;
+			}
+			figure {
+				margin: 0;
+				background: #e4e3de;
+				border-radius: 12px;
+				overflow: hidden;
+			}
+			img {
+				display: block;
+				width: 100%;
+				aspect-ratio: 4 / 3;
+				background: #e4e3de;
+			}
+			figcaption {
+				padding: 8px 14px 12px;
+				font-size: 13px;
+				color: #625b53;
+				overflow-wrap: anywhere;
+			}
+			#view {
+				display: none;
+			}
+		</style>
+		<script type="importmap">
+			{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }
+		</script>
+	</head>
+	<body>
+		<main>
+			<h1>The kit</h1>
+			<p>Every generator in a few settings. The gray figure is 5 studs tall.</p>
+			<canvas id="view"></canvas>
+			<div id="sheet"></div>
+		</main>
+		<script type="module" src="/web/render.js"></script>
+		<script type="module">
+			const words = (s) =>
+				Object.entries(s)
+					.filter(([, v]) => typeof v !== "object")
+					.map(([k, v]) => `${k.replaceAll("_", " ")} ${v}`)
+					.join(", ") || "default settings";
+			const items = await (await fetch("/api/kit")).json();
+			const row = document.querySelector("#sheet");
+			for (const it of items) {
+				await window.placeview.load(it.scene, 760, 570, null, 1024);
+				window.viewer.setSize(760, 570);
+				const name = it.tool.replaceAll("_", " ");
+				const img = new Image();
+				img.alt = `${name}: ${words(it.settings)}`;
+				img.src = window.placeview.picture(window.viewer.modelViews().find((v) => v.name === "left"), 760, 570);
+				const cap = document.createElement("figcaption");
+				const title = document.createElement("h2");
+				title.textContent = name;
+				cap.append(title, `${words(it.settings)} · ${it.parts} parts`);
+				const fig = document.createElement("figure");
+				fig.append(img, cap);
+				row.append(fig);
+				await new Promise((r) => setTimeout(r));
+			}
+			document.body.dataset.done = "true";
+		</script>
+	</body>
+</html>

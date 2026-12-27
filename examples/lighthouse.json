@@ -1,0 +1,42 @@
+{
+	"title": "Lighthouse",
+	"prompt": "a red and white lighthouse on a rocky point",
+	"turns": [
+		[
+			["name_model", { "name": "Lighthouse" }],
+			["ground", { "id": "point", "at": [0, 0, 0], "width": 36, "depth": 32, "surface": "grass", "color": "#86985a", "soil": 3 }]
+		],
+		[
+			["tower", { "id": "tower", "at": [3, 0, 3], "height": 34, "radius": 6, "top_radius": 4.2, "bands": 6 }],
+			["lantern_room", { "id": "lantern", "at": [3, 34, 3], "radius": 3.1, "height": 5.2, "gallery": 2 }],
+			["room", { "id": "hut", "at": [-8.5, 0, 5], "width": 10, "depth": 9, "height": 7.6, "color": "#ece5d8", "front": [{ "kind": "door", "x": -2.2, "height": 6.2, "width": 3, "color": "#3f5f6b" }, { "kind": "window", "x": 2.2, "width": 2.2, "height": 2.6, "lit": true }], "left": [{ "kind": "window", "x": 0, "width": 2.4, "height": 2.6 }] }],
+			["roof", { "id": "hut_roof", "at": [-8.5, 7.6, 5], "width": 10, "depth": 9, "pitch": 36, "material": "tile", "color": "#b0523c", "overhang": 0.8 }]
+		],
+		[
+			["rock", { "id": "rocks_front", "at": [11, -0.6, -11], "size": 9, "count": 5, "moss": 0.3 }],
+			["rock", { "id": "rocks_side", "at": [-14.5, -0.6, -9.5], "size": 7, "count": 4, "moss": 0.4 }],
+			["rock", { "id": "rocks_back", "at": [13.5, -0.6, 11.5], "size": 8, "count": 4, "moss": 0.3 }],
+			["path", { "id": "path", "at": [2.6, 0, -9.4], "length": 11, "width": 3, "kind": "earth", "curve": -1 }],
+			["fence", { "id": "rope", "at": [-3.5, 0, -13.6], "length": 14, "style": "rope", "height": 2.8 }],
+			["barrel", { "id": "barrel", "at": [-2.6, 0, -1], "height": 2.8 }],
+			["flowers", { "id": "thrift", "at": [-9, 0, -4.4], "width": 7, "depth": 3, "blooms": 0.5, "color": "#d98fa6" }]
+		],
+		[
+			"The tower, hut and rocks are placed."
+		],
+		[
+			["change", { "id": "hut", "at": [-9.8, 0, 4] }],
+			["change", { "id": "hut_roof", "at": [-9.8, 7.6, 4] }],
+			["change", { "id": "rope", "at": [-5.6, 0, -13.4], "settings": { "length": 10 } }],
+			["change", { "id": "rocks_side", "at": [-14.2, -0.6, -9] }],
+			["bench", { "id": "bench", "at": [-3.4, 0, -6.2], "turn": -10, "length": 5, "style": "plank" }],
+			["change", { "id": "thrift", "at": [-9.6, 0, -6] }]
+		],
+		[
+			"The faults are fixed."
+		],
+		[
+			"A red and white lighthouse with a keeper's hut on a rocky point."
+		]
+	]
+}

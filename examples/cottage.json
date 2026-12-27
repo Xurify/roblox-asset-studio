@@ -1,0 +1,60 @@
+{
+	"title": "Cottage",
+	"prompt": "a small storybook cottage with a thatched roof and a garden",
+	"turns": [
+		[
+			["name_model", { "name": "Cottage" }],
+			["ground", { "id": "ground", "at": [0, 0, 0], "width": 36, "depth": 32 }]
+		],
+		[
+			["room", { "id": "walls", "at": [1, 0, 3], "width": 16, "depth": 12, "height": 9, "finish": "timber_frame", "moss": 0.3, "front": [{ "kind": "door", "x": -3.4, "arch": true, "color": "#4f6f5c" }, { "kind": "window", "x": 3.4, "width": 3.4, "height": 3.4, "lit": true, "flower_box": true }], "left": [{ "kind": "window", "x": 0, "width": 2.8, "shutters": "#4f6f5c" }], "right": [{ "kind": "window", "x": 0, "width": 2.8, "shutters": "#4f6f5c", "lit": true }], "back": [{ "kind": "window", "x": -4, "width": 2.6 }, { "kind": "window", "x": 4, "width": 2.6 }] }],
+			["roof", { "id": "roof", "at": [1, 9, 3], "type": "gable", "width": 16, "depth": 12, "pitch": 48, "overhang": 1.3, "material": "thatch", "moss": 0.35 }],
+			["chimney", { "id": "chimney", "at": [6, 10, 4.6], "height": 8, "width": 2.2, "material": "stone", "color": "#a39a8c" }]
+		],
+		[
+			["path", { "id": "path", "at": [-2.4, 0, -9], "length": 12, "width": 3.4, "curve": -1.2 }],
+			["fence", { "id": "fence", "at": [0, 0, -14.2], "length": 32, "gate": 5, "style": "picket", "height": 3 }],
+			["tree", { "id": "apple_tree", "at": [-12.5, 0, 6], "kind": "blossom", "height": 14, "lean": 5 }],
+			["bush", { "id": "roses", "at": [4.6, 0, -5.4], "width": 7, "depth": 2.4, "height": 2.4, "flowers": 0.8, "flower_color": "#d9808f" }],
+			["flowers", { "id": "border", "at": [-10, 0, -7], "width": 8, "depth": 5, "blooms": 0.7 }],
+			["barrel", { "id": "water_butt", "at": [-8.6, 0, -1.8], "height": 3.4 }],
+			["bench", { "id": "bench", "at": [12.6, 0, -4], "turn": 62, "style": "plank", "length": 5 }]
+		],
+		[
+			"The cottage stands in its garden."
+		],
+		[
+			["change", { "id": "fence", "at": [-2.4, 0, -14.2], "settings": { "length": 30 } }],
+			["change", { "id": "path", "at": [-2.4, 0, -9.3], "settings": { "curve": 0.6 } }],
+			["lamp", { "id": "door_lamp", "at": [-5.4, 5.6, -2.98], "style": "wall" }],
+			["bush", { "id": "back_bush", "at": [12.4, 0, 9], "width": 4.6, "depth": 4, "height": 3.4 }],
+			["rock", { "id": "stones", "at": [13.6, 0, -9.6], "size": 2.4, "moss": 0.5 }]
+		],
+		[
+			"The faults are fixed."
+		],
+		[
+			"A timber-framed cottage under thatch, with roses, a blossom tree and a picket fence."
+		]
+	],
+	"refinements": [
+		{
+			"prompt": "make it autumn, and put smoke-grey slate on the roof",
+			"turns": [
+				[
+					["change", { "id": "roof", "settings": { "material": "slate", "moss": 0.15, "color": "#626a70" } }],
+					["change", { "id": "apple_tree", "settings": { "kind": "oak", "leaf_color": "#c9803a" } }],
+					["change", { "id": "roses", "settings": { "leaf_color": "#8c7a3a", "flowers": 0.2, "flower_color": "#b5533f" } }],
+					["change", { "id": "ground", "settings": { "color": "#9a9450" } }],
+					["crate", { "id": "pumpkins", "at": [-6.6, 0, -5.2], "turn": 20, "size": 3, "goods": "pumpkins", "tilt": 10 }]
+				],
+				[
+					"The roof is slate and the garden has turned."
+				],
+				[
+					"The same cottage in autumn, with a slate roof."
+				]
+			]
+		}
+	]
+}

@@ -1,0 +1,44 @@
+{
+	"title": "Market stall",
+	"prompt": "a busy fruit and vegetable stall with a striped awning",
+	"turns": [
+		[
+			["name_model", { "name": "Market Stall" }],
+			["ground", { "id": "square", "at": [0, 0, 0], "width": 25, "depth": 20, "surface": "paving", "color": "#b3a58f", "soil": 1 }]
+		],
+		[
+			["post_frame", { "id": "frame", "at": [0, 0.05, 1], "width": 12, "depth": 6, "height": 8, "slope": 10, "color": "#7a5236" }],
+			["roof", { "id": "roof", "at": [0, 8.3, 1], "type": "lean_to", "width": 12, "depth": 6, "pitch": 10, "overhang": 0.5, "material": "planks", "color": "#8a6547" }],
+			["awning", { "id": "awning", "at": [0, 8.1, -2.3], "width": 12.6, "depth": 3.6, "drop": 1.7, "color": "#b8503f" }],
+			["stall_table", { "id": "counter", "at": [0, 0.05, -1.3], "width": 11, "depth": 3.2, "goods": ["apples", "greens", "lemons", "plums"], "color": "#94683f" }],
+			["plank_wall", { "id": "back", "at": [0, 0.05, 3.4], "width": 11, "height": 5, "color": "#8a6242" }]
+		],
+		[
+			["crate", { "id": "pumpkin_crate", "at": [-5.4, 0.05, -5], "turn": 14, "size": 3, "goods": "pumpkins", "tilt": 12 }],
+			["crate", { "id": "orange_crate", "at": [-2.2, 0.05, -5.4], "turn": -6, "size": 2.7, "goods": "oranges", "tilt": 12 }],
+			["barrel", { "id": "barrel", "at": [5.6, 0.05, -4.6], "height": 3, "goods": "apples" }],
+			["crate", { "id": "crate_low", "at": [8.6, 0.05, 2], "turn": 8, "size": 3 }],
+			["crate", { "id": "crate_top", "at": [8.5, 2.96, 2.1], "turn": -9, "size": 2.3 }],
+			["sign", { "id": "sign", "at": [0, 5.3, 3], "style": "board", "text": "Fresh today", "width": 5, "color": "#4d6650" }],
+			["lamp", { "id": "lamp", "at": [0, 8.2, 0.6], "style": "hanging", "height": 1.4, "color": "#4d6650" }]
+		],
+		[
+			"The stall is stocked and lit."
+		],
+		[
+			["change", { "id": "back", "settings": { "height": 7.6 } }],
+			["change", { "id": "sign", "at": [0, 4.9, 3.32] }],
+			["change", { "id": "lamp", "at": [0, 8.45, 0.6] }],
+			["change", { "id": "square", "settings": { "width": 23, "depth": 17.5 } }],
+			["change", { "id": "crate_low", "at": [8.2, 0.05, 0.6] }],
+			["change", { "id": "crate_top", "at": [8.1, 2.96, 0.7] }],
+			["pot_plant", { "id": "herbs", "at": [-8.4, 0.05, 1.2], "turn": 84, "size": 1.5, "trough": 4.5, "plant": "shrub" }]
+		],
+		[
+			"The faults are fixed."
+		],
+		[
+			"A timber market stall with a striped awning, stacked with fruit and vegetables."
+		]
+	]
+}
