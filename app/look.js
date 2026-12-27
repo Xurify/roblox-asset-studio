@@ -13,6 +13,9 @@ export function lab(c) {
 }
 export const distance = (a, b) => Math.hypot(...lab(a).map((v, i) => v - lab(b)[i]));
 
+// Several palettes as one.
+export const blend = (...palettes) => palette(palettes.flat().map((c) => [bytes(c.hex), c.share]), { most: 16 });
+
 // Weighted colors grouped by eye: the heaviest color takes in everything close to it. Returns [{ hex, share }].
 export function palette(weighted, { most = 12, near = 13, least = 0.004 } = {}) {
 	const sum = new Map();
@@ -42,12 +45,16 @@ export function measure(scene) {
 	const materials = new Map();
 	let total = 0;
 	let round = 0;
+	let painted = 0;
 	const thin = [];
 	for (const p of parts) {
 		// Floors and sea are huge; capped, so the things standing on them still count.
 		const w = Math.min(400, areaOf(p.s));
 		// A baked mesh carries its own colors, so its part color says little. The pictures show those.
-		if (p.mesh === undefined) paint.push([p.c.map((v) => v * 255), w]);
+		if (p.mesh === undefined) {
+			paint.push([p.c.map((v) => v * 255), w]);
+			painted += w;
+		}
 		materials.set(p.m, (materials.get(p.m) || 0) + w);
 		total += w;
 		if (["ball", "cylinder", "mesh"].includes(p.k)) round++;
@@ -56,7 +63,15 @@ export function measure(scene) {
 	thin.sort((a, b) => a - b);
 	const light = {};
 	for (const k of ["lighting", "atmosphere", "effects"]) if (scene[k]) light[k] = scene[k];
-	return { parts: parts.length, paint: palette(paint), materials: total ? shares(materials, total) : [], round: parts.length ? round / parts.length : 0, thin: thin[thin.length >> 1] ?? 0, light };
+	return {
+		parts: parts.length,
+		// The few plain parts of a sculpted game don't speak for the rest of it.
+		paint: painted >= total * 0.4 ? palette(paint) : [],
+		materials: total ? shares(materials, total) : [],
+		round: parts.length ? round / parts.length : 0,
+		thin: thin[thin.length >> 1] ?? 0,
+		light,
+	};
 }
 
 const percent = (v) => (v < 0.01 ? "under 1%" : `${Math.round(v * 100)}%`);

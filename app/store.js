@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { blend } from "./look.js";
 
 export const MOST_PICTURES = 4;
 const MOST_IN_SET = 6;
@@ -52,7 +53,7 @@ export function openStore(home) {
 				id,
 				name,
 				pictures: [...(was?.pictures || []), ...pictures].slice(-MOST_PICTURES),
-				seen: [...seen, ...(was?.seen || [])].slice(0, 24),
+				seen: blend(seen, was?.seen || []),
 				measured: measured || was?.measured || null,
 				set: was?.set || [],
 			};

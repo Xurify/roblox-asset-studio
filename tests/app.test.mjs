@@ -175,6 +175,8 @@ describe("game look", () => {
 		assert.deepEqual(look.measured.materials.map((m) => m.name), ["SmoothPlastic", "Fabric"]);
 		assert.deepEqual(palette([]), []);
 		assert.equal(measure({ parts: {} }).parts, 0);
+		const sculpted = { ...part([255, 255, 255], "Wood", [30, 30, 30]), k: "mesh", mesh: 0 };
+		assert.deepEqual(measure({ parts: [...scene.parts, sculpted, sculpted] }).paint, [], "a sculpted game's colors come from its pictures");
 		assert.match(describeLook(look), /Toybox[\s\S]*SmoothPlastic 67%/);
 	});
 	test("a model in the game's colors and materials passes; others are named with the nearest color", () => {
