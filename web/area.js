@@ -100,7 +100,9 @@ export class Marker {
 		this.aim(e);
 		const hits = this.hits();
 		if (!hits.length) return;
-		const ground = hits.find((h) => this.isGround(h)) || hits[0];
+		const under = hits.find((h) => this.isGround(h));
+		// On a deck high above everything, the deck is the ground.
+		const ground = under && hits[0].point.y - under.point.y < 60 ? under : hits[0];
 		const first = hits.find((h) => h.object.userData.index !== undefined);
 		this.drag = { x: e.clientX, y: e.clientY, id: e.pointerId, from: ground.point, plane: new THREE.Plane(new THREE.Vector3(0, 1, 0), -ground.point.y), thing: first, box: null };
 	}

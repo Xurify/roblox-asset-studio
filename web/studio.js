@@ -43,8 +43,17 @@ function startView() {
 		dirty = true;
 	});
 	marker = new Marker(viewer, controls, canvas, { tell: marking, redraw: () => (dirty = true) });
-	const tick = () => {
+	canvas.addEventListener("dblclick", (e) => {
+		if (!shown || shown.backdrop || area || job) return;
+		marker.aim(e);
+		const hit = marker.hits()[0];
+		if (hit) flyTo(hit.point);
+	});
+	let last = 0;
+	const tick = (now = 0) => {
 		requestAnimationFrame(tick);
+		walk(Math.min(0.1, (now - last) / 1000));
+		last = now;
 		controls.update();
 		// Only drawn when something moved, so a page left open doesn't keep the fans running.
 		if (!dirty || !shown) return;
@@ -55,6 +64,66 @@ function startView() {
 	};
 	tick();
 }
+
+// Getting about in a place, which is far too big to only turn and zoom.
+const held = new Set();
+let lit = 0;
+
+// The sun's shadows and the nearest lights follow where one looks.
+function relight() {
+	lit = performance.now();
+	viewer.aim(controls.target, Math.min(400, Math.max(60, viewer.camera.position.distanceTo(controls.target))));
+	dirty = true;
+}
+
+function flyTo(point) {
+	const [from, look] = [viewer.camera.position.clone(), controls.target.clone()];
+	const arm = from.clone().sub(look);
+	// Near enough to see it well, from a little above, and no farther than before.
+	const s = new THREE.Spherical().setFromVector3(arm);
+	s.radius = Math.min(Math.max(12, s.radius), Math.max(45, from.distanceTo(point) * 0.18));
+	s.phi = Math.min(s.phi, 1.15);
+	const to = point.clone().add(new THREE.Vector3().setFromSpherical(s));
+	const began = performance.now();
+	const time = calm.matches ? 1 : 900;
+	framed = false;
+	const at = shown;
+	const step = () => {
+		if (shown !== at || held.size) return;
+		const t = Math.min(1, (performance.now() - began) / time);
+		const k = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+		viewer.camera.position.lerpVectors(from, to, k);
+		controls.target.lerpVectors(look, point, k);
+		dirty = true;
+		if (t < 1) requestAnimationFrame(step);
+		else relight();
+	};
+	step();
+}
+
+function walk(seconds) {
+	if (!held.size || !shown || shown.backdrop) return;
+	const ahead = controls.target.clone().sub(viewer.camera.position);
+	const speed = Math.max(24, ahead.length() * 0.9) * (held.has("ShiftLeft") ? 3 : 1) * seconds;
+	ahead.setY(0).normalize();
+	const side = new THREE.Vector3(-ahead.z, 0, ahead.x);
+	const go = new THREE.Vector3();
+	for (const [key, dir, way] of [["KeyW", ahead, 1], ["KeyS", ahead, -1], ["KeyD", side, 1], ["KeyA", side, -1], ["KeyE", viewer.camera.up, 1], ["KeyQ", viewer.camera.up, -1]]) if (held.has(key)) go.addScaledVector(dir, way);
+	if (!go.lengthSq()) return;
+	go.setLength(speed);
+	viewer.camera.position.add(go);
+	controls.target.add(go);
+	framed = false;
+	dirty = true;
+	if (performance.now() - lit > 400) relight();
+}
+
+addEventListener("keydown", (e) => {
+	if (!/^(Key[WASDQE]|ShiftLeft)$/.test(e.code) || e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.("input, textarea")) return;
+	held.add(e.code);
+});
+addEventListener("keyup", (e) => held.delete(e.code) && !held.size && shown && relight());
+addEventListener("blur", () => held.clear());
 
 // The part of the window the panels leave free.
 function freeSpace() {
@@ -421,7 +490,7 @@ function startMarking() {
 	marker.start(shown);
 	squareUp();
 	closeGames();
-	say(matchMedia("(pointer: coarse)").matches ? "Drag over the area, or tap one thing. Two fingers turn the view." : "Drag over the area, or click one thing. The right button turns the view.");
+	say(matchMedia("(pointer: coarse)").matches ? "Drag over the area, or tap one thing. Two fingers turn the view." : "Drag over the area, or click one thing. The right button turns the view, and W, A, S and D move it.");
 	refresh();
 	canvas.focus({ preventScroll: true });
 }
@@ -552,7 +621,8 @@ async function openFile(file, run = 0) {
 		versions = [];
 		current = -1;
 		job = null;
-		if (r.parts) say(opened.scripts ? "This place has scripts that may build more of it." : "");
+		const about = !r.isModel && !matchMedia("(pointer: coarse)").matches ? "Double-click something to fly there, or move with W, A, S and D." : "";
+		if (r.parts) say(opened.scripts ? "This place has scripts that may build more of it." : about);
 		else say(opened.scripts ? "Nothing is saved in this place. Its scripts may build it." : "There is nothing to show in this file.");
 		refresh();
 		show(r.scene, bin, { reframe: true });

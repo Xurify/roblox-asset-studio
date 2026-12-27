@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
-import { areaFaults, compose, describeArea, goneOf, goneThings, keepOriginal, moved, openArea, viewsOf } from "../app/area.js";
+import { areaFaults, compose, describeArea, footing, goneOf, goneThings, keepOriginal, moved, openArea, viewsOf } from "../app/area.js";
 import { buildModel, emptyDoc, faults, applyTool } from "../app/recipe.js";
 import { createServer, findLune } from "../app/server.mjs";
 import { nameThings, partsIn, survey, thingAt, thingsOf } from "../web/things.js";
@@ -143,6 +143,21 @@ describe("what goes and what stays", () => {
 		assert.match(found[0], /far: reaches out of the area by 3 at the right/);
 		assert.match(found[1], /clash: stands in Kiosk/);
 		assert.deepEqual(faults(doc, buildModel(doc), 0), []);
+	});
+	test("a rug's height off the ground is standing, a step's is floating", () => {
+		const at = (y) => {
+			const doc = emptyDoc();
+			applyTool(doc, "part", { id: "box", at: [0, 1 + y, 0], size_x: 2, size_y: 2, size_z: 2 });
+			return faults(doc, buildModel(doc), footing(areaIn())).length;
+		};
+		assert.deepEqual([at(0.15), at(0.6)], [0, 1]);
+	});
+	test("covering thin trim on a wall is not standing in it", () => {
+		const a = areaIn();
+		const doc = { ...emptyDoc(), keep: ["Lamp"] }; // 0.6 thick
+		const lamp = a.things.find((t) => t.name === "Lamp").box;
+		applyTool(doc, "part", { id: "post", at: [(lamp.min[0] + lamp.max[0]) / 2 - a.middle[0], 2, (lamp.min[2] + lamp.max[2]) / 2 - a.middle[2]], size_x: 2, size_y: 4, size_z: 2 });
+		assert.deepEqual(areaFaults(a, doc, buildModel(doc)), []);
 	});
 	test("a picture holds the place without what went, with what came", () => {
 		const a = areaIn();

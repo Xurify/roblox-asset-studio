@@ -234,6 +234,8 @@ export function areaFaults(area, doc, model) {
 		// Middles close together: standing next to a thing is fine, standing in it is not.
 		const world = boxAll(partsOf(moved({ class: "Model", name: "", children: [piece] }, area.frame)).map((p) => boxOf({ cf: p.cf, s: p.size })));
 		for (const t of kept) {
+			// Skirting and trim lie flat against a wall, and what stands at that wall covers them.
+			if (Math.min(...t.box.max.map((v, k) => v - t.box.min[k])) < 1.5) continue;
 			const shared = [0, 1, 2].map((k) => Math.min(world.max[k], t.box.max[k]) - Math.max(world.min[k], t.box.min[k]));
 			const small = [0, 1, 2].map((k) => Math.min(world.max[k] - world.min[k], t.box.max[k] - t.box.min[k]));
 			if (shared.every((v, k) => v > Math.max(0.4, small[k] * 0.35))) out.push(`${piece.name}: stands in ${t.name}, which stays`);
@@ -242,8 +244,8 @@ export function areaFaults(area, doc, model) {
 	return out;
 }
 
-// The lowest ground under the area, in its own space: what reaches down to it stands.
-export const footing = (area) => Math.max(0, ...area.heights.map((h) => h[2] - area.middle[1]));
+// The highest ground in the area, in its own space: what reaches down to it stands. A rug or a floorboard's worth is let go.
+export const footing = (area) => Math.max(0, ...area.heights.map((h) => h[2] - area.middle[1])) + 0.2;
 
 // ---- after the build
 

@@ -53,6 +53,22 @@ async function visit(viewport) {
 	await page.goto(`http://localhost:${server.address().port}/`);
 	await page.setInputFiles("#file", town);
 	await page.waitForSelector("[data-area]", { timeout: 30000 });
+	// Getting about: a double-click flies, a key walks. Both change the picture.
+	const look = () => page.locator("#view").screenshot().then((b) => b.toString("base64"));
+	const [first] = [await look()];
+	await page.mouse.dblclick(w / 2, h * 0.4);
+	await page.waitForTimeout(250);
+	const flown = await look();
+	assert.notEqual(flown, first);
+	await page.keyboard.down("w");
+	await page.waitForTimeout(250);
+	await page.keyboard.up("w");
+	await page.waitForTimeout(150);
+	assert.notEqual(await look(), flown);
+	await page.setInputFiles("#file", town);
+	await page.waitForFunction(() => document.body.dataset.state === "ready" && document.querySelector("[data-area]"), null, { timeout: 30000 });
+	await page.waitForTimeout(500);
+
 	await start();
 	assert.ok(await page.locator("#form").isHidden(), "nothing to fill in until an area is marked");
 	await page.keyboard.press("Escape");
