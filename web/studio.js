@@ -180,7 +180,7 @@ function refresh() {
 	$("form").hidden = Boolean(unmarked) && !busy;
 	$("prompt").hidden = !state.ready;
 	$("go").textContent = m ? "Change" : area ? "Redesign" : "Build";
-	$("downloads").textContent = m && area ? (inFile(m) ? "Download place" : "Download model") : "Download";
+	$("downloads").textContent = m && area && innerWidth > 760 ? (inFile(m) ? "Download place" : "Download model") : "Download";
 	$("go").hidden = busy;
 	$("stop").hidden = !busy;
 	$("note").hidden = state.ready || busy;
@@ -192,7 +192,7 @@ function refresh() {
 	$("game").dataset.look = look;
 	$("game").disabled = busy;
 	$("game").innerHTML = game ? icon("chevron", "chevron") : icon("game") + icon("chevron", "chevron");
-	$("game").insertBefore(el("span", { textContent: game ? `Matching ${game.name}` : "Match a game" }), $("game").lastChild);
+	$("game").insertBefore(el("span", { textContent: game ? `Matching ${game.name}` : area ? "Matching this place" : "Match a game" }), $("game").lastChild);
 	if (game) $("game").prepend(el("img", { src: pictureOf(game), alt: "" }));
 	if (busy) closeGames();
 
@@ -306,8 +306,8 @@ async function build({ prompt, example, step = 0, label }) {
 		else show(next, null, { reframe: !base || framed });
 	};
 	try {
+		if (inArea) marker.clear();
 		if (inArea && !inArea.id) {
-			marker.clear();
 			inArea.before = thumb();
 			inArea.id = await sendArea();
 		}
@@ -483,6 +483,8 @@ function tellArea() {
 	const [x0, z0, x1, z1] = area.box;
 	const go = area.things.filter((t) => area.all || !t.live);
 	const stay = area.things.filter((t) => !area.all && t.live);
+	// Only what will go is lit.
+	marker.light(go.flatMap((t) => t.parts));
 	const size = `${Math.round(x1 - x0)} × ${Math.round(z1 - z0)} studs`;
 	const parts = [go.length ? `${nameThings(go)} will be replaced.` : stay.length ? "" : "Nothing stands here yet."];
 	if (stay.length) parts.push(`${nameThings(stay)} ${stay.length > 1 ? "stay" : "stays"}, because scripts use ${stay.length > 1 ? "them" : "it"}.`);

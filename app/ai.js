@@ -88,6 +88,7 @@ export async function runBuild({ instruction, doc: start, client, takePictures, 
 		first.push({ type: "text", text: `The model so far:\n${JSON.stringify(start)}` }, ...(area ? await inPlace(area, doc, buildModel(doc), takePictures) : await look(doc, takePictures, VIEWS.slice(0, 2))));
 	}
 	first.push({ type: "text", text: start ? `Change it: ${instruction}` : area ? `Redesign the area: ${instruction}` : `Build: ${instruction}` });
+	if (area) emit({ type: "status", text: "Thinking the design through" });
 	const messages = [{ role: "user", content: first }];
 	const usage = { input: 0, output: 0 };
 	let looked = 0;

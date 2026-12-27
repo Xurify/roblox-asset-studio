@@ -22,6 +22,7 @@ step area node --test tests/area.test.mjs
 if [ "${1:-}" = "--render" ]; then
 	step render node tests/render-smoke.mjs
 	step page node tests/page-smoke.mjs
+	step area-page node tests/area-page.mjs
 fi
 for i in "${!pids[@]}"; do
 	if wait "${pids[$i]}"; then

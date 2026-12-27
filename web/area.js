@@ -5,6 +5,7 @@ import { boxAll, partsIn, survey, thingAt } from "./things.js";
 const ACCENT = 0x2fd08a;
 const CLICK = 6; // pixels a pointer may wander and still be a click
 const MOST = 160;
+const PLOT = 30;
 const DOWN = new THREE.Vector3(0, -1, 0);
 
 export class Marker {
@@ -46,10 +47,15 @@ export class Marker {
 		this.canvas.removeEventListener("pointercancel", this.up);
 	}
 
+	light(parts) {
+		this.viewer.mark(parts);
+		this.canvas.dataset.lit = parts.length;
+		this.redraw();
+	}
+
 	clear() {
 		this.outline(null);
-		this.viewer.mark([]);
-		this.redraw();
+		this.light([]);
 	}
 
 	aim(e) {
@@ -74,11 +80,15 @@ export class Marker {
 	}
 
 	// Ground is something wide you could stand on. A drag that begins on a roof still means the ground behind it.
-	isGround(hit) {
+	isGround(hit, least = 24) {
 		const up = hit.face && hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y;
 		if (!(up > 0.6)) return false;
-		const b = this.s.boxes[hit.object.userData.index];
-		return !b || (b.max[0] - b.min[0] >= 12 && b.max[2] - b.min[2] >= 12);
+		const index = hit.object.userData.index;
+		const b = this.s.boxes[index];
+		if (!b) return true; // terrain
+		const [w, h, d] = b.max.map((v, k) => v - b.min[k]);
+		// A roof or a table is wide too, but it belongs to a thing, or it is small.
+		return w >= least && d >= least && h < Math.max(w, d) && (least < 24 || this.s.homes[index] < 0);
 	}
 
 	down(e) {
@@ -92,7 +102,7 @@ export class Marker {
 		if (!hits.length) return;
 		const ground = hits.find((h) => this.isGround(h)) || hits[0];
 		const first = hits.find((h) => h.object.userData.index !== undefined);
-		this.drag = { x: e.clientX, y: e.clientY, id: e.pointerId, from: ground.point, plane: new THREE.Plane(new THREE.Vector3(0, 1, 0), -ground.point.y), thing: first?.object.userData.index, box: null };
+		this.drag = { x: e.clientX, y: e.clientY, id: e.pointerId, from: ground.point, plane: new THREE.Plane(new THREE.Vector3(0, 1, 0), -ground.point.y), thing: first, box: null };
 	}
 
 	move(e) {
@@ -130,13 +140,18 @@ export class Marker {
 			return this.clear();
 		}
 		if (d.box) this.stretch(true);
-		else if (d.thing !== undefined) this.pick(d.thing);
+		else if (d.thing) this.pick(d.thing);
 		this.drag = null;
 	}
 
-	// One thing, with a little room round it.
-	pick(index) {
-		const ids = thingAt(this.s, index);
+	// One thing, with a little room round it; or a plot of open ground.
+	pick(hit) {
+		if (this.isGround(hit)) {
+			const { x, y, z } = hit.point;
+			const box = [x - PLOT / 2, z - PLOT / 2, x + PLOT / 2, z + PLOT / 2];
+			return this.set(box, partsIn(this.s, box), y, true);
+		}
+		const ids = thingAt(this.s, hit.object.userData.index);
 		const b = boxAll(ids.map((i) => this.s.boxes[i]));
 		const box = [b.min[0] - 0.5, b.min[2] - 0.5, b.max[0] + 0.5, b.max[2] + 0.5];
 		this.set(box, ids, b.min[1], true);
@@ -147,17 +162,15 @@ export class Marker {
 		const r = this.canvas.getBoundingClientRect();
 		this.aim({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
 		const hit = this.hits().find((h) => h.object.userData.index !== undefined);
-		if (hit) this.pick(hit.object.userData.index);
+		if (hit) this.pick(hit);
 	}
 
 	set(box, parts, y, final) {
 		const all = boxAll(parts.map((i) => this.s.boxes[i]));
-		this.viewer.mark(parts);
 		const marked = { parts, box, final, tooBig: box[2] - box[0] > MOST || box[3] - box[1] > MOST, tooSmall: box[2] - box[0] < 2 || box[3] - box[1] < 2 };
 		if (final) Object.assign(marked, this.ground(box, parts, all, y));
 		this.outline(box, marked.ground ?? y, Math.max(3, all ? all.max[1] - (marked.ground ?? y) : 0));
-		this.redraw();
-		this.tell(marked);
+		this.tell(marked); // which also lights what will go
 	}
 
 	// The height of what stays, sampled over the area.
@@ -179,7 +192,7 @@ export class Marker {
 				this.ray.set(new THREE.Vector3(x, top, z), DOWN);
 				this.ray.far = Infinity;
 				const hits = this.ray.intersectObjects(under, false);
-				const hit = hits.find((h) => this.isGround(h));
+				const hit = hits.find((h) => this.isGround(h, 8));
 				if (hit) heights.push([x, z, hit.point.y].map((v) => Math.round(v * 100) / 100));
 			}
 		const ys = heights.map((h) => h[2]).sort((a, b) => a - b);

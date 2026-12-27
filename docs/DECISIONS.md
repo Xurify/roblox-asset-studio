@@ -70,3 +70,15 @@ Each entry says what was chosen, why, and what was actually read or measured.
 - **The prompt is one card.** The words, the game and the button were three boxes inside each other.
 - **A timer runs while building,** because a new design takes minutes and a still page looks stuck.
 - **The start screen shows the examples as pictures,** because an empty view looked cold.
+
+## Redesigning an area of a game
+
+- **The person marks the area; the app decides what is in it.** A thing goes whole or not at all, and a floor that runs past the box stays. Half a house is never what anyone meant.
+- **The view turns to face along the map when marking starts.** At an angle, a box drawn on screen came out as a thin sliver on the ground.
+- **Things with scripts, prompts, seats, spawns or tags stay by default.** Taking one out can break a game without any error. One button overrides it. In a world built by code this can't be known, so everything is named instead.
+- **Claude works in the area's own space,** with 0, 0, 0 on the ground in the middle and the front toward the person's camera. The same tools and habits then work as for a single model. Quarter turns only, so parts stay square to the map.
+- **Claude may keep originals.** "Add lanterns" shouldn't cost a good tree.
+- **It checks its work in place:** from the person's own view, front, back and above. A camera that would stand behind a wall comes closer and sees wider, so rooms work too.
+- **Reaching out of the area and standing in a kept thing are measured,** and told to Claude like floating parts.
+- **The original file is never written to.** The download is a copy, named "redesigned".
+- **Code-built worlds get a model and a list of names,** not a copy of the place. A script that deletes what the game's own code just built was considered and dropped: it would hide the real change and could break that code. **Guess**; no one has asked for it yet.
