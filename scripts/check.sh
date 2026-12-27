@@ -19,10 +19,12 @@ step lint selene lune tests
 step specs lune run tests/run
 step app node --test tests/app.test.mjs
 step area node --test tests/area.test.mjs
+step mcp node --test tests/mcp.test.mjs
 if [ "${1:-}" = "--render" ]; then
 	step render node tests/render-smoke.mjs
 	step page node tests/page-smoke.mjs
 	step area-page node tests/area-page.mjs
+	step mcp-look node tests/mcp-smoke.mjs
 fi
 for i in "${!pids[@]}"; do
 	if wait "${pids[$i]}"; then

@@ -5,7 +5,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
-import { createServer, findLune } from "../app/server.mjs";
+import { launch } from "../app/browser.js";
+import { findLune } from "../app/lune.js";
+import { createServer } from "../app/server.mjs";
 import { closeRenderer } from "../app/render.js";
 import { listExamples } from "../app/recorded.js";
 
@@ -18,7 +20,7 @@ assert.equal(made.status, 0, made.stderr);
 const server = createServer({ examplePause: 0, env: { ASSET_STUDIO_HOME: path.join(tmp, "home") } });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const home = `http://localhost:${server.address().port}`;
-const browser = await chromium.launch();
+const browser = await launch(chromium);
 
 // How many clearly different colors the 3D view holds: an empty view has one.
 const colors = (page) =>

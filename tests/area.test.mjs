@@ -7,7 +7,8 @@ import path from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { areaFaults, compose, describeArea, footing, goneOf, goneThings, keepOriginal, moved, openArea, viewsOf } from "../app/area.js";
 import { buildModel, emptyDoc, faults, applyTool } from "../app/recipe.js";
-import { createServer, findLune } from "../app/server.mjs";
+import { findLune } from "../app/lune.js";
+import { createServer } from "../app/server.mjs";
 import { nameThings, partsIn, survey, thingAt, thingsOf } from "../web/things.js";
 
 const root = path.resolve(import.meta.dirname, "..");

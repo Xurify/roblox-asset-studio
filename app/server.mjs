@@ -1,14 +1,13 @@
 // The local server: the page, opening files, building with the AI, and the download. Plain Node, this machine only.
 import http from "node:http";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { BuildError, runBuild } from "./ai.js";
 import { AreaError, compose, goneOf, layerOf, moved, noteFor, openArea } from "./area.js";
 import { DEFAULT_MODEL, hasKey, liveClient } from "./live.js";
 import { measure, palette } from "./look.js";
+import { NoLune, fileName, readPlace, swapPlace, writeRbxm } from "./lune.js";
 import { listExamples, recordedClient } from "./recorded.js";
 import { MIME, ROOT, THREE_DIR, takePictures } from "./render.js";
 import { buildModel, readDoc } from "./recipe.js";
@@ -28,54 +27,6 @@ class HttpError extends Error {
 		this.status = status;
 	}
 }
-
-let lune;
-export function findLune() {
-	if (lune) return lune;
-	const exe = process.platform === "win32" ? "lune.exe" : "lune";
-	for (const c of [process.env.PLACEVIEW_LUNE, "lune", path.join(os.homedir(), ".rokit", "bin", exe)])
-		if (c && spawnSync(c, ["--version"]).status === 0) return (lune = c);
-	throw new HttpError(500, "Lune isn't installed. Get it from lune-org.github.io/docs, then try again.");
-}
-
-function runLune(args, timeout) {
-	return new Promise((resolve, reject) => {
-		const p = spawn(findLune(), args, { cwd: ROOT, stdio: ["ignore", "ignore", "pipe"], timeout });
-		let err = "";
-		p.stderr.on("data", (d) => (err = (err + d).slice(-4000)));
-		p.on("error", reject);
-		p.on("close", (code) => (code === 0 ? resolve() : reject(Object.assign(new Error(err || "Lune stopped"), { lune: true }))));
-	});
-}
-
-async function inTemp(fn) {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "asset-studio-"));
-	try {
-		return await fn(dir);
-	} finally {
-		fs.rmSync(dir, { recursive: true, force: true });
-	}
-}
-
-export const writeRbxm = (model) =>
-	inTemp(async (dir) => {
-		const [spec, file] = [path.join(dir, "spec.json"), path.join(dir, "model.rbxm")];
-		fs.writeFileSync(spec, JSON.stringify(model));
-		await runLune(["run", "lune/model", "write", spec, file], 60000);
-		return fs.readFileSync(file);
-	});
-
-// A copy of a place, with numbered things taken out and models put in.
-export const swapPlace = (source, kind, swap) =>
-	inTemp(async (dir) => {
-		const [input, job, output] = [path.join(dir, "place" + kind), path.join(dir, "swap.json"), path.join(dir, "out" + kind)];
-		fs.writeFileSync(input, source);
-		fs.writeFileSync(job, JSON.stringify(swap));
-		await runLune(["run", "lune/swap", input, job, output], 120000);
-		return fs.readFileSync(output);
-	});
-
-const fileName = (name, or) => name.replace(/[^\w -]+/g, "").trim() || or;
 
 async function body(req, limit) {
 	const chunks = [];
@@ -189,23 +140,18 @@ export function createServer({ client, examplePause = 90, rounds = 2, pictures =
 		if (!kind) throw new HttpError(415, "Choose a .rbxl or .rbxm file.");
 		const seconds = Math.min(30, Number(url.searchParams.get("run")) || 0);
 		const bytes = await body(req, MAX_FILE);
-		return inTemp(async (dir) => {
-			const [input, output] = [path.join(dir, "file" + kind), path.join(dir, "scene.json")];
-			fs.writeFileSync(input, bytes);
-			try {
-				await runLune(["run", "lune/export", input, output, ...(seconds ? ["--run", String(seconds)] : [])], seconds ? 180000 : 90000);
-			} catch (e) {
-				if (!e.lune) throw e;
-				console.error(e.message);
-				throw new HttpError(422, `${name} couldn't be read. It may be damaged, or not a Roblox file.`);
-			}
-			const scene = JSON.parse(fs.readFileSync(output, "utf8"));
-			scene.source = name;
-			const bin = output.replace(/\.json$/, ".bin");
-			const hasBin = scene.bin && fs.existsSync(bin);
-			const place = { scene, bin: hasBin && fs.readFileSync(bin), name, kind, source: bytes, measured: measure(scene), gone: [], models: [] };
-			return placeFacts(keepPlace(place), place);
-		});
+		let read;
+		try {
+			read = await readPlace(bytes, kind, seconds);
+		} catch (e) {
+			if (!e.lune) throw e;
+			console.error(e.message);
+			throw new HttpError(422, `${name} couldn't be read. It may be damaged, or not a Roblox file.`);
+		}
+		const { scene, bin } = read;
+		scene.source = name;
+		const place = { scene, bin, name, kind, source: bytes, measured: measure(scene), gone: [], models: [] };
+		return placeFacts(keepPlace(place), place);
 	}
 
 	const ready = () => client || (hasKey(env) ? (client = liveClient(env)) : null);
@@ -373,6 +319,7 @@ export function createServer({ client, examplePause = 90, rounds = 2, pictures =
 	return http.createServer((req, res) => {
 		handle(req, res).catch((e) => {
 			if (e instanceof AreaError) e = new HttpError(400, e.message);
+			if (e instanceof NoLune) e = new HttpError(500, e.message);
 			if (!(e instanceof HttpError)) console.error(e);
 			if (res.headersSent) return res.end();
 			res.writeHead(e.status || 500, { "content-type": "application/json" });

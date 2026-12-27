@@ -1,6 +1,7 @@
 // What outlives a build, in a folder of the person's own: game looks, the set made for each, and designed objects.
 //   looks/<id>.json    { id, name, pictures: [base64 jpeg], seen, measured, set: [{ name, jpeg }] }
 //   objects/<id>.json  { name: design }, one file for each look, and one for models made without
+//   models/<id>.json   { doc, look, looked, changed }: models made over MCP, so a later session can go on with them
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -62,6 +63,19 @@ export function openStore(home) {
 		},
 		removeLook(id) {
 			if (safe(id)) for (const kind of ["looks", "objects"]) fs.rmSync(at(kind, id), { force: true });
+		},
+		draft: (id) => (safe(id) ? read(at("models", id)) : null),
+		saveDraft: (id, draft) => write(at("models", id), { ...draft, changed: new Date().toISOString() }),
+		newDraftId: (name, tail) => `${slug(name).slice(0, 40).replace(/-+$/, "") || "model"}-${tail}`,
+		drafts() {
+			const dir = path.join(home, "models");
+			if (!fs.existsSync(dir)) return [];
+			return fs
+				.readdirSync(dir)
+				.filter((f) => f.endsWith(".json"))
+				.map((f) => ({ id: f.slice(0, -5), ...read(path.join(dir, f)) }))
+				.map((d) => ({ id: d.id, name: d.doc.name, pieces: d.doc.pieces.length, changed: d.changed }))
+				.sort((a, b) => b.changed.localeCompare(a.changed));
 		},
 		objects: (id) => read(at("objects", id || NO_LOOK)) || {},
 		// Downloading a model is what says it is good enough to follow.

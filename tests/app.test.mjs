@@ -13,9 +13,10 @@ import { sheetFaults } from "../app/kit/sheet.js";
 import { flicker, floating } from "../app/inspect.js";
 import { liveClient } from "../app/live.js";
 import { describeLook, measure, palette, strays } from "../app/look.js";
+import { findLune } from "../app/lune.js";
 import { TOOLS, applyTool, buildModel, emptyDoc, faults, readDoc } from "../app/recipe.js";
 import { listExamples, recordedClient } from "../app/recorded.js";
-import { createServer, findLune } from "../app/server.mjs";
+import { createServer } from "../app/server.mjs";
 import { partsOf, validate } from "../app/spec.js";
 
 const root = path.resolve(import.meta.dirname, "..");

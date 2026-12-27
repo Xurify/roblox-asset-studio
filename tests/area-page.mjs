@@ -5,8 +5,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
+import { launch } from "../app/browser.js";
 import { closeRenderer } from "../app/render.js";
-import { createServer, findLune } from "../app/server.mjs";
+import { findLune } from "../app/lune.js";
+import { createServer } from "../app/server.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const keep = process.argv[2];
@@ -28,7 +30,7 @@ const client = {
 };
 const server = createServer({ client, rounds: 0, env: { ASSET_STUDIO_HOME: path.join(tmp, "home") } });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
-const browser = await chromium.launch({ args: ["--use-angle=default", "--ignore-gpu-blocklist"] });
+const browser = await launch(chromium);
 
 async function visit(viewport) {
 	const context = await browser.newContext({ viewport, acceptDownloads: true, reducedMotion: "reduce" });

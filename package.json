@@ -1,15 +1,23 @@
 {
   "name": "roblox-asset-studio",
-  "version": "0.1.0",
+  "version": "0.2.2",
   "description": "Opens Roblox files in the browser and builds good-looking models from a description.",
   "type": "module",
   "private": true,
   "engines": {
     "node": ">=20"
   },
+  "files": [
+    "app",
+    "bin",
+    "examples",
+    "lune",
+    "web"
+  ],
   "bin": {
     "placeview": "bin/placeview.mjs",
-    "asset-studio": "bin/studio.mjs"
+    "asset-studio": "bin/studio.mjs",
+    "asset-studio-mcp": "bin/mcp.mjs"
   },
   "scripts": {
     "start": "node bin/studio.mjs",
@@ -18,9 +26,9 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
-    "three": "0.170.0"
-  },
-  "devDependencies": {
-    "playwright": "1.63.0"
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "playwright": "1.63.0",
+    "three": "0.170.0",
+    "zod": "^4.6.7"
   }
 }

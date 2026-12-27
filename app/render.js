@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { launch } from "./browser.js";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
@@ -14,12 +15,7 @@ export const MIME = { ".js": "text/javascript", ".html": "text/html; charset=utf
 let shared;
 async function open() {
 	const { chromium } = await import("playwright");
-	let browser;
-	try {
-		browser = await chromium.launch({ args: ["--use-angle=default", "--enable-gpu-rasterization", "--ignore-gpu-blocklist"] });
-	} catch {
-		browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-	}
+	const browser = await launch(chromium);
 	const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
 	await page.route(BASE + "/**", (route) => {
 		const url = new URL(route.request().url());
@@ -41,7 +37,8 @@ let queue = Promise.resolve();
 let current = null; // the bin of the scene being drawn
 let served = 0;
 
-// views: names from Viewer.modelViews (front, left, right, back, above) or { name, pos, look, fov, reach }.
+// views: names from Viewer.modelViews (front, left, right, back, above), or for a place from Viewer.views (game,
+// overview, top, player), or { name, pos, look, fov, reach }. A named view the scene doesn't have is left out.
 // Returns [{ name, jpeg }]. Calls take turns, because they share one page.
 // `bin` holds the meshes and painted images of an opened place.
 export function takePictures(scene, views = ["left", "right", "back"], { width = 1000, height = 750, bin = null } = {}) {
@@ -52,10 +49,11 @@ export function takePictures(scene, views = ["left", "right", "back"], { width =
 			shared = undefined;
 			throw e;
 		});
-		const { views: known } = await page.evaluate(([d, w, h, b]) => window.placeview.load(d, w, h, b).then(() => (window.viewer.setSize(w, h), { views: d.backdrop ? window.viewer.modelViews() : [] })), [scene, width, height, bin ? `${BASE}/bin/${++served}` : null]);
+		const { views: known } = await page.evaluate(([d, w, h, b]) => window.placeview.load(d, w, h, b).then(() => (window.viewer.setSize(w, h), { views: d.backdrop ? window.viewer.modelViews() : window.viewer.views() })), [scene, width, height, bin ? `${BASE}/bin/${++served}` : null]);
 		const out = [];
 		for (const v of views) {
 			const view = typeof v === "string" ? known.find((k) => k.name === v) : v;
+			if (!view) continue;
 			const url = await page.evaluate(([v, w, h]) => window.placeview.picture(v, w, h), [view, width, height]);
 			out.push({ name: view.name, jpeg: Buffer.from(url.split(",")[1], "base64") });
 		}
@@ -63,6 +61,26 @@ export function takePictures(scene, views = ["left", "right", "back"], { width =
 	});
 	queue = job.catch(() => {});
 	return job;
+}
+
+// Any picture file as a look wants it: a JPEG no wider or taller than 1280, and a small grid of its colors as [r, g, b].
+export async function readPicture(bytes) {
+	const { page } = await (shared ||= open());
+	const { url, pixels } = await page.evaluate(async (data) => {
+		const image = await createImageBitmap(await (await fetch("data:application/octet-stream;base64," + data)).blob());
+		const draw = (w, h) => {
+			const c = document.createElement("canvas");
+			[c.width, c.height] = [w, h];
+			const x = c.getContext("2d");
+			x.drawImage(image, 0, 0, w, h);
+			return [c, x];
+		};
+		const k = Math.min(1, 1280 / Math.max(image.width, image.height));
+		const [big] = draw(Math.round(image.width * k), Math.round(image.height * k));
+		const d = draw(64, 40)[1].getImageData(0, 0, 64, 40).data;
+		return { url: big.toDataURL("image/jpeg", 0.85), pixels: Array.from({ length: 64 * 40 }, (_, i) => [...d.slice(i * 4, i * 4 + 3)]) };
+	}, bytes.toString("base64"));
+	return { jpeg: url.split(",")[1], pixels };
 }
 
 export async function closeRenderer() {
