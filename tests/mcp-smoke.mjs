@@ -30,6 +30,9 @@ try {
 	const views = look.content.filter((c) => c.type === "image").map((c) => Buffer.from(c.data, "base64").length);
 	assert.ok(views.length >= 1 && views.every((s) => s > 10000), `blank town: ${views}`);
 	assert.match(look.content[0].text, /Colors in the pictures/);
+	const photo = path.join(root, "docs", "pictures", "area", "market-built.jpg");
+	const seen2 = await client.callTool({ name: "add_game_look", arguments: { name: "Photo", pictures: [photo] } });
+	assert.match(seen2.content[0].text, /Colors in the pictures, with the game's light on them: #/);
 	console.log(`${sizes.length} pictures, ${sizes.join(", ")} bytes`);
 } finally {
 	await client.close();

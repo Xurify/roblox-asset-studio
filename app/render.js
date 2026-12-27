@@ -63,16 +63,24 @@ export function takePictures(scene, views = ["left", "right", "back"], { width =
 	return job;
 }
 
-// A small grid of a picture's colors, as [r, g, b].
-export async function colorsOf(jpeg) {
+// Any picture file as a look wants it: a JPEG no wider or taller than 1280, and a small grid of its colors as [r, g, b].
+export async function readPicture(bytes) {
 	const { page } = await (shared ||= open());
-	return page.evaluate(async (data) => {
-		const image = await createImageBitmap(await (await fetch("data:image/jpeg;base64," + data)).blob());
-		const x = new OffscreenCanvas(64, 40).getContext("2d");
-		x.drawImage(image, 0, 0, 64, 40);
-		const d = x.getImageData(0, 0, 64, 40).data;
-		return Array.from({ length: 64 * 40 }, (_, i) => [...d.slice(i * 4, i * 4 + 3)]);
-	}, jpeg.toString("base64"));
+	const { url, pixels } = await page.evaluate(async (data) => {
+		const image = await createImageBitmap(await (await fetch("data:application/octet-stream;base64," + data)).blob());
+		const draw = (w, h) => {
+			const c = document.createElement("canvas");
+			[c.width, c.height] = [w, h];
+			const x = c.getContext("2d");
+			x.drawImage(image, 0, 0, w, h);
+			return [c, x];
+		};
+		const k = Math.min(1, 1280 / Math.max(image.width, image.height));
+		const [big] = draw(Math.round(image.width * k), Math.round(image.height * k));
+		const d = draw(64, 40)[1].getImageData(0, 0, 64, 40).data;
+		return { url: big.toDataURL("image/jpeg", 0.85), pixels: Array.from({ length: 64 * 40 }, (_, i) => [...d.slice(i * 4, i * 4 + 3)]) };
+	}, bytes.toString("base64"));
+	return { jpeg: url.split(",")[1], pixels };
 }
 
 export async function closeRenderer() {

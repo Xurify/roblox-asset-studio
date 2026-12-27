@@ -11,9 +11,9 @@ import { measure, palette } from "./look.js";
 import { readPlace, writeRbxm } from "./lune.js";
 import { CRAFT, WORKING_MCP } from "./prompt.js";
 import { TOOLS, applyTool, buildModel, emptyDoc, readDoc } from "./recipe.js";
-import { colorsOf, takePictures } from "./render.js";
+import { readPicture, takePictures } from "./render.js";
 import { partsOf, toScene, validate } from "./spec.js";
-import { homeOf, openStore } from "./store.js";
+import { MOST_PICTURES, homeOf, openStore } from "./store.js";
 
 const PIECES = TOOLS.filter((t) => t.name !== "name_model"); // build takes the name itself
 const SHARED = ["id", "at", "turn"];
@@ -30,10 +30,10 @@ function settingsOf(name) {
 	return `${name}: ${tool.description}\nRequired: ${required.join(", ")}\n${JSON.stringify(own)}`;
 }
 
-export function createMcp({ pictures = takePictures, colors = colorsOf, env = process.env } = {}) {
+export function createMcp({ pictures = takePictures, readImage = readPicture, env = process.env } = {}) {
 	const store = openStore(homeOf(env));
 	const server = new McpServer(
-		{ name: "roblox-asset-studio", version: "0.2.0" },
+		{ name: "roblox-asset-studio", version: "0.2.1" },
 		{ instructions: "Builds Roblox models out of ordinary parts. Call kit_guide first, then build, look at the pictures, fix what is wrong, and save_model." },
 	);
 	const draftOf = (id) => {
@@ -176,28 +176,44 @@ export function createMcp({ pictures = takePictures, colors = colorsOf, env = pr
 	server.registerTool(
 		"add_game_look",
 		{
-			description: "Save the look of a game from its built place file, so models can be made to match it. Takes pictures and measures its colors, materials and shapes. A game that builds its world in code has its scripts run first, in a stand-in for Roblox on this computer, so only use files you trust. Doing it again brings the look up to date.",
+			description: "Save the look of a game, so models can be made to match it. From its built place file, it takes pictures and measures colors, materials and shapes; a game that builds its world in code has its scripts run first, in a stand-in for Roblox on this computer, so only use files you trust. From pictures of the game, it reads the colors. Both together are best. Doing it again brings the look up to date.",
 			inputSchema: {
 				name: z.string().describe("the game's name"),
-				file: z.string().describe("full path of its .rbxl"),
+				file: z.string().optional().describe("full path of its .rbxl"),
 				seconds: z.number().min(0).max(30).optional().describe("how long its scripts run before the pictures; 0 for a place that is saved whole, default 20"),
+				pictures: z.array(z.string()).max(MOST_PICTURES).optional().describe("full paths of pictures of its world, .jpg or .png, used instead of taking new ones"),
 			},
 		},
-		async ({ name, file, seconds = 20 }) => {
-			const kind = path.extname(file).toLowerCase();
-			if (![".rbxl", ".rbxlx"].includes(kind)) throw new Error("The file must be a place: .rbxl or .rbxlx.");
-			if (!path.isAbsolute(file)) throw new Error("Give the full path of the file.");
-			if (!fs.existsSync(file)) throw new Error(`There is no file ${file}.`);
-			const { scene, bin } = await readPlace(fs.readFileSync(file), kind, seconds);
-			if (!Object.keys(scene.parts || {}).length) throw new Error("Nothing was built in this place. Try more seconds.");
-			const size = { width: 1000, height: 640, bin };
-			// What a player sees. From outside, a game set in rooms is only roofs, so that view is the last resort.
-			let shots = await pictures(scene, ["player", "game"], size);
-			if (!shots.length) shots = await pictures(scene, ["overview"], size);
-			const seen = palette((await Promise.all(shots.map((s) => colors(s.jpeg)))).flat().map((c) => [c, 1]));
-			const saved = store.saveLook({ name: name.trim().slice(0, 60), pictures: shots.map((s) => s.jpeg.toString("base64")), seen, measured: measure(scene) });
+		async ({ name, file, seconds = 20, pictures: given = [] }) => {
+			if (!file && !given.length) throw new Error("Give the game's place file, pictures of it, or both.");
+			const check = (f, kinds, wrong) => {
+				if (!kinds.includes(path.extname(f).toLowerCase())) throw new Error(wrong);
+				if (!path.isAbsolute(f)) throw new Error("Give the full path of the file.");
+				if (!fs.existsSync(f)) throw new Error(`There is no file ${f}.`);
+			};
+			if (file) check(file, [".rbxl", ".rbxlx"], "The file must be a place: .rbxl or .rbxlx.");
+			for (const f of given) check(f, [".jpg", ".jpeg", ".png"], "Pictures must be .jpg or .png.");
+			let bytes = given.map((f) => fs.readFileSync(f));
+			let measured = null;
+			if (file) {
+				const { scene, bin } = await readPlace(fs.readFileSync(file), path.extname(file).toLowerCase(), seconds).catch((e) => {
+					throw e.slow ? new Error("This game is too big to run here. Give pictures of it instead.") : e;
+				});
+				if (!Object.keys(scene.parts || {}).length) throw new Error("Nothing was built in this place. Try more seconds.");
+				measured = measure(scene);
+				if (!bytes.length) {
+					const size = { width: 1000, height: 640, bin };
+					// What a player sees. From outside, a game set in rooms is only roofs, so that view is the last resort.
+					let shots = await pictures(scene, ["player", "game"], size);
+					if (!shots.length) shots = await pictures(scene, ["overview"], size);
+					bytes = shots.map((s) => s.jpeg);
+				}
+			}
+			const read = await Promise.all(bytes.map((b) => readImage(b)));
+			const seen = palette(read.flatMap((p) => p.pixels).map((c) => [c, 1]));
+			const saved = store.saveLook({ name: name.trim().slice(0, 60), pictures: read.map((p) => p.jpeg), seen, measured });
 			if (!saved) throw new Error("Give the game a name with letters or digits.");
-			return { content: toMcp([...lookBlocks(saved), { type: "text", text: `Saved as ${saved.id}. If the pictures show a menu or an empty world, try other seconds.` }]) };
+			return { content: toMcp([...lookBlocks(saved), { type: "text", text: `Saved as ${saved.id}. If the pictures show a menu or an empty world, try other seconds or give better pictures.` }]) };
 		},
 	);
 	return server;

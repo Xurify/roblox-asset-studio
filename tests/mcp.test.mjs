@@ -10,7 +10,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { launch } from "../app/browser.js";
 import { quaternion, writeLuau } from "../app/luau.js";
-import { findLune } from "../app/lune.js";
+import { findLune, runLune } from "../app/lune.js";
 import { createMcp } from "../app/mcp.js";
 import { pose } from "../app/cframe.js";
 import { TOOLS, buildModel, emptyDoc, applyTool } from "../app/recipe.js";
@@ -27,7 +27,7 @@ let shoot = async (_, views) => views.map((v) => ({ name: v.name || v, jpeg: Buf
 async function connect() {
 	const [a, b] = InMemoryTransport.createLinkedPair();
 	const client = new Client({ name: "test", version: "1" });
-	await Promise.all([createMcp({ pictures: (...args) => shoot(...args), colors: async () => [[200, 40, 40]], env: { ASSET_STUDIO_HOME: home } }).connect(a), client.connect(b)]);
+	await Promise.all([createMcp({ pictures: (...args) => shoot(...args), readImage: async (b) => ({ jpeg: b.toString("base64"), pixels: [[200, 40, 40]] }), env: { ASSET_STUDIO_HOME: home } }).connect(a), client.connect(b)]);
 	return async (name, args = {}) => {
 		const r = await client.callTool({ name, arguments: args });
 		return { error: Boolean(r.isError), text: r.content.filter((c) => c.type === "text").map((c) => c.text).join("\n"), images: r.content.filter((c) => c.type === "image") };
@@ -178,6 +178,14 @@ describe("MCP server", () => {
 		assert.match((await call("add_game_look", { name: "X", file: path.join(tmp, "a.rbxm") })).text, /must be a place/);
 		assert.match((await call("add_game_look", { name: "!!", file: place, seconds: 0 })).text, /letters or digits/);
 		openStore(home).removeLook("brick-bay");
+		const photo = path.join(tmp, "photo.png");
+		fs.writeFileSync(photo, "p");
+		const shown = await call("add_game_look", { name: "Brick Bay", pictures: [photo] });
+		assert.equal(shown.images.length, 1);
+		assert.doesNotMatch(shown.text, /Materials, by area/);
+		assert.match((await call("add_game_look", { name: "X" })).text, /place file, pictures of it, or both/);
+		assert.match((await call("add_game_look", { name: "X", pictures: [place] })).text, /must be .jpg or .png/);
+		openStore(home).removeLook("brick-bay");
 	});
 
 	test("a game's look is shown, measured against, and a saved model joins its set with its objects", async () => {
@@ -206,6 +214,13 @@ test("over stdio it starts and answers with no API key", async () => {
 	const made = await client.callTool({ name: "build", arguments: { name: "Plain", steps: [CRATE] } });
 	assert.match(made.content[0].text, /1 pieces/);
 	await client.close();
+});
+
+test("a script that runs over its time is told apart from one that fails", async () => {
+	const place = path.join(tmp, "slow.rbxl");
+	lune("tests/make-town", place);
+	await assert.rejects(runLune(["run", "lune/export", place, path.join(tmp, "s.json")], 1), (e) => e.lune && e.slow);
+	await assert.rejects(runLune(["run", "lune/export", path.join(tmp, "none.rbxl"), path.join(tmp, "s.json")], 60000), (e) => e.lune && !e.slow);
 });
 
 test("nothing the MCP server loads can call Claude", () => {

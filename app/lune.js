@@ -24,7 +24,7 @@ export function runLune(args, timeout) {
 		let err = "";
 		p.stderr.on("data", (d) => (err = (err + d).slice(-4000)));
 		p.on("error", reject);
-		p.on("close", (code) => (code === 0 ? resolve() : reject(Object.assign(new Error(err || "Lune stopped"), { lune: true }))));
+		p.on("close", (code, signal) => (code === 0 ? resolve() : reject(Object.assign(new Error(err || "Lune stopped"), { lune: true, slow: signal !== null }))));
 	});
 }
 

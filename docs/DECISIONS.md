@@ -54,7 +54,7 @@ Each entry says what was chosen, why, and what was actually read or measured.
 - **Models are kept in `~/.asset-studio/models`,** so a new chat can go on with one. Nothing deletes them yet; each is a few kilobytes.
 - **`.luau` as a second format,** because some games build everything from code. Parts are lines of numbers in one text: as a table, the strict type check gave up with "Code is too complex to typecheck". A script holds 200,000 characters, so the largest models only fit in a `.rbxm`.
 - **Pictures fall back to the installed Chrome, then Edge.** Playwright wants one exact version of its own browser, and a missing one would leave the AI blind.
-- **Claude can save a game's look from a place file.** A cloud session has nobody to press the page's button. It takes what a player sees; from outside, a game set in rooms such as Prop Panic is only roofs. Measured on Cloudwright and Prop Panic: about 50 seconds each, with 20 seconds of scripts.
+- **Claude can save a game's look from a place file.** A cloud session has nobody to press the page's button. It takes what a player sees; from outside, a game set in rooms such as Prop Panic is only roofs. Measured on Cloudwright and Prop Panic: about 50 seconds each, with 20 seconds of scripts. The Bus Game was still not done after three minutes, so pictures taken in Studio work too.
 - **Another repository installs it as a packed file, not by cloning.** Tried in a cloud session: it is scoped to its own repository and refused to clone this one. A committed `npm pack` file needs nothing from outside but the npm registry.
 - **Redesigning an area isn't in it yet,** because the area is marked by dragging on the page.
 
