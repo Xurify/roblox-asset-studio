@@ -1,21 +1,90 @@
+<div align="center">
+
 # Roblox Asset Studio
 
-Describe a model and get one built from Roblox parts, with nothing to upload. Refine it in words, turn it around in the browser, and download a `.rbxm` for Studio. It also opens `.rbxl` places and `.rbxm` models.
+**Describe a model. Watch it get built. Drop it into your Roblox game.**
 
-![A cottage built from a description, then changed to autumn](docs/pictures/page/desktop.jpg)
+<img src="docs/pictures/readme/hero.jpg" alt="Seven models in a row: a sleeping dragon statue, a lighthouse, a wooden ice cream truck, a thatched cottage, a pastel ice cream truck, a wizard's hut and a rowboat" width="100%">
 
-## How to run
+Every model here is made only of ordinary Roblox parts. Nothing to upload, nothing to buy.
 
-You need Node 20+ and [Lune](https://lune-org.github.io/docs) 0.11+.
+[Get started](#get-started) · [Match your game](#match-your-game) · [How it works](#how-it-works) · [Limits](#good-to-know)
 
-```
+</div>
+
+## What it is
+
+Roblox Asset Studio is an app that runs on your own computer and opens in your browser. You type what you want, and Claude builds it out of Roblox parts while you watch. It looks at pictures of its own work, fixes what's wrong, and gives you a `.rbxm` file to drag into Roblox Studio.
+
+- **Use your own words.** "A wizard's hut under a crooked old tree" is enough.
+- **Change it by asking.** "Make it autumn." "Older, with moss."
+- **Match your game.** Show it your game, and new models follow its style.
+- **Get real parts.** They are anchored, named and easy to edit in Studio.
+- **Look inside games.** Open a `.rbxl` place and walk around it without Studio.
+
+## Made from a sentence
+
+<table>
+<tr>
+<td width="33%"><img src="docs/pictures/readme/wizard-hut.jpg" alt="A thatched hut with glowing windows, a big tree and a green cauldron"><br><sub><b>"a wizard's hut under a crooked old tree, with a thatched roof, mossy rocks, a glowing window and a bubbling cauldron outside"</b></sub></td>
+<td width="33%"><img src="docs/pictures/readme/prop-panic-dragon.jpg" alt="A mint green toy dragon curled up asleep on a round stand"><br><sub><b>"a sleeping dragon statue on a stand"</b><br>matched to a toy-room game</sub></td>
+<td width="33%"><img src="docs/pictures/readme/cloudwright-boat.jpg" alt="A red and white wooden rowboat tied to a post"><br><sub><b>"a small rowboat with oars tied to a dock post"</b><br>matched to an airship game</sub></td>
+</tr>
+</table>
+
+There is no ready-made cauldron, dragon or boat in the app. Claude designed them from basic shapes.
+
+**Then change it in words.** Only what you ask for changes:
+
+<table>
+<tr>
+<td width="50%"><img src="docs/pictures/readme/cottage.jpg" alt="A thatched cottage with a pink blossom tree"><br><sub><b>"a small storybook cottage with a thatched roof and a garden"</b></sub></td>
+<td width="50%"><img src="docs/pictures/readme/autumn.jpg" alt="The same cottage with a slate roof, an orange tree and pumpkins"><br><sub><b>"make it autumn, and put smoke-grey slate on the roof"</b></sub></td>
+</tr>
+</table>
+
+<sub>The cottage is one of the five recorded examples that come with the app.</sub>
+
+## Match your game
+
+A model can be lovely and still look wrong in your game. So show the app your game first.
+
+Both trucks below came from the same words, **"a food truck that sells ice cream"**:
+
+![Top: a toy-room game, then a pastel truck and a dragon made for it. Bottom: an airship game, then a wooden truck with brass lanterns and a rowboat made for it. The models are photographed in Roblox Studio](docs/pictures/own-objects/two-games.jpg)
+
+1. Press **Open file** and choose your `.rbxl`. If the world is built by code, press **Run its scripts**.
+2. Turn to a view that shows the style and press **Match this game's look**. Two or three views work better than one.
+3. Describe a model. It follows the game's colors, materials, shapes and level of detail.
+
+If a game is too big to run here, use **Add screenshots** instead.
+
+**It keeps the set consistent.** The last three models you downloaded for a game are shown to Claude the next time you build for it, and objects it designed for them can be used again.
+
+## Get started
+
+You need [Node](https://nodejs.org) 20 or newer and [Lune](https://lune-org.github.io/docs) 0.11 or newer.
+
+```bash
 npm install
-npx playwright install chromium      # the browser that takes the AI's pictures
-export ANTHROPIC_API_KEY=...         # optional, see below
-node bin/studio.mjs                  # prints the address, usually http://localhost:4173
+npx playwright install chromium   # takes the pictures Claude checks its work with
+node bin/studio.mjs               # then open the address it prints
 ```
 
-Without a key, five recorded examples still build, change and download. With a key, you can describe anything. Each build sends Claude your words, the tool list and up to two rounds of pictures, billed to your key. With a game chosen, it also sends that game's pictures.
+That already gives you five recorded examples to build, change and download.
+
+**To use your own words,** set a [Claude API key](https://platform.claude.com/settings/keys) before the last command:
+
+```bash
+export ANTHROPIC_API_KEY=...      # macOS, Linux, Git Bash
+$env:ANTHROPIC_API_KEY = "..."    # Windows PowerShell
+```
+
+![The app in a browser: a cottage in the middle, its two versions on the left, and a box to describe the next change](docs/pictures/page/desktop.jpg)
+
+<details>
+<summary><b>Settings</b></summary>
+<br>
 
 | Setting | Meaning |
 |---|---|
@@ -23,132 +92,53 @@ Without a key, five recorded examples still build, change and download. With a k
 | `ASSET_STUDIO_MODEL` | The Claude model, `claude-opus-5-6` by default. That model needs 30-day data retention on the API account |
 | `ASSET_STUDIO_EFFORT` | `low` to `max`, `medium` by default |
 | `ASSET_STUDIO_HOME` | Where game looks and designed objects are kept, `~/.asset-studio` by default |
-| `--port N` | Another port |
+| `--port N` | Another port. The default is 4173 |
 
-The server listens on this machine only.
+</details>
 
-**Opening a place.** Many games build their world from code, so the saved file is nearly empty. The page then offers **Run its scripts**, which plays the place for 12 simulated seconds and starts the view behind the player.
+### Time, cost and privacy
 
-**Matching a game.** Open your game, run its scripts, turn to a view that shows its style and press **Match this game's look**. Add two or three views for a closer match. If a game doesn't run here, use **Add screenshots**. New models then follow its colors, materials, shapes and level of detail. Each model you download joins the game's set and is shown to the AI next time, so the set stays consistent.
-
-![Each row: the game, then two models made for it, in Studio](docs/pictures/own-objects/two-games.jpg)
-
-## How it builds
-
-1. The AI calls **generators** such as `room`, `roof`, `tree` and `bench`. Each one already has the trim, uneven color and proportions, so the AI composes and doesn't stack blocks.
-   For anything without a generator it designs its own **object** from parts (`app/object.js`) and can reuse it later.
-2. The calls are kept as a **recipe** (`app/recipe.js`). The same recipe always makes the same parts, and a change edits only the pieces it names.
-3. When the AI stops, it gets pictures from four sides and a measured list of faults: pieces that float, and faces that would flicker. It fixes them, for two rounds at most.
-4. Lune writes the parts to `.rbxm`, anchored, with a primary part and a pivot at the model's foot.
-
-![Every generator](docs/pictures/kit/sheet.jpg)
-
-`http://localhost:4173/kit` draws this sheet live.
-
-## How to add a generator
-
-1. Write it in `app/kit/plants.js`, `building.js` or `props.js`:
-
-   ```js
-   export const stool = {
-   	about: "A three-legged stool. The AI reads this line to decide when to use it.",
-   	settings: {
-   		height: { type: "number", min: 1, max: 4, default: 1.9, about: "studs to the seat" },
-   		color: { type: "color", default: "#9a6d47" },
-   	},
-   	make(m, s) {
-   		const wood = rgb(s.color);
-   		m.cylinder("Seat", 1.6, 0.25, [0, s.height, 0], m.vary(wood, 0.06), "Wood");
-   		for (let i = 0; i < 3; i++)
-   			m.within([0, 0, 0], [0, i * 120, 0], () => m.beam("Leg", [0, 0, -0.8], [0, s.height, -0.4], 0.2, 0.2, m.vary(wood, 0.08), "Wood"));
-   	},
-   };
-   ```
-
-   It stands on y = 0 and faces -Z. `m` is the workbench in `app/kit/maker.js`. Take every random number from `m`, so the same seed gives the same parts.
-2. Add its name to `KIT` in `app/kit/index.js`. The AI's tool, the checks on its settings and the tests follow from that.
-3. Add two or three settings to `SHEET` in `app/kit/sheet.js` and look at `/kit`. The figure is 5 studs tall.
-4. Run `bash scripts/check.sh`. It fails if anything on the sheet floats.
-
-## What it can't do
-
-- **It hasn't talked to Claude yet.** No key was available while it was built. The request is tested against a stand-in, and the recorded examples were written by hand.
-- **It hasn't been opened in Studio yet.** The files read back correctly in Lune. The look was matched to Studio screenshots of two games ([docs/LOOK-MATCH.md](docs/LOOK-MATCH.md)), but material patterns are stand-ins.
-- **Parts only.** No meshes, scripts, sound, animation or characters. Vehicles, animals and furniture without a generator come out plain, because the AI has to use bare parts.
-- **Opened files can't be changed,** only viewed.
-- **Versions last as long as the page.** Reloading clears them, so download what you want to keep.
-
----
-
-# placeview
-
-The command line the app grew from. See what a Roblox place looks like without Roblox Studio. It runs on Windows, macOS and Linux, including cloud machines and CI.
-
-```
-placeview shot  game.rbxl --run 20            # pictures: game camera, overview, map, player view, contact sheet
-placeview open  game.rbxl --run 20            # one HTML file you can orbit around in a browser
-placeview export game.rbxl scene.json --run 20 # just the scene data
-```
-
-## Why
-
-Roblox Studio only runs on a desktop with a screen. An AI agent or build machine in the cloud can lint and test Luau, but it can't see the game it changed. placeview gives it pictures.
+- **Time:** the hut took 51 seconds. Things Claude had to design from nothing took two to four minutes.
+- **Cost:** each build is billed to your key. Matching a game and designing new objects cost more, because Claude sees more pictures and writes more.
+- **Privacy:** the app only answers your own computer. A build sends Claude your words, pictures of the model and, if you picked a game, its pictures.
 
 ## How it works
 
-1. **Read.** [Lune](https://lune-org.github.io/docs) loads the `.rbxl`/`.rbxlx`/`.rbxm` into a real instance tree.
-2. **Play (`--run N`).** Many games build their world from code at runtime, so the file alone holds little more than scripts. placeview runs the place's server and client scripts for N simulated seconds:
-   - Scripts see every instance through a proxy, so any member can be emulated: derived properties (`Position`, `WorldPivot`, `AbsoluteSize`), signals (`ChildAdded`, `GetAttributeChangedSignal`, `Heartbeat`), services (`TweenService`, `CollectionService`, `RunService`, `Players`, `DataStoreService` in memory), `EditableMesh` → `CreateMeshPartAsync`, and `EditableImage` with real pixels.
-   - `task.wait`, `task.delay` and `os.clock` follow a simulated clock, so 20 seconds of boot take as long as the code needs.
-   - One player joins and gets a character. Client scripts run with `LocalPlayer`, and remotes are wired between the two sides. Like Roblox, a remote holds messages that arrive before anyone listens.
-   - `--press`, `--click` and `--driver` get past title screens: key presses reach `UserInputService`, `ContextActionService` and Input Actions, clicks reach buttons by their text or name, and a driver script can read game modules and act on them.
-   - Errors are caught per script and reported with the script's name, along with every engine member a script needed that isn't emulated yet.
-   - Threads still waiting at the end are listed with their script and line, so a world that never appears points at the loop that held it up.
-3. **Export.** Parts (every shape), code-built meshes with vertex colors and UVs, painted images (mesh textures, decals, textures, skyboxes), lights, SurfaceGui text, terrain fills, water, Lighting, Atmosphere, Bloom, ColorCorrection, cameras, spawns and characters go into one JSON scene.
-4. **Draw.** three.js in headless Chromium, tuned toward Studio's look:
-   - procedural textures for all 40+ materials;
-   - the sun placed from `ClockTime` and `GeographicLatitude`, with sky-based ambient light and soft shadows;
-   - Atmosphere as fog, Neon glow through bloom, and color correction.
-
-## Install
-
-As above. Then:
-
-```
-node bin/placeview.mjs shot path/to/game.rbxl --run 20 --out pictures/
+```mermaid
+flowchart LR
+    A["Your words"] --> C["Claude plans<br>and builds"]
+    B["Your game's look<br>(optional)"] --> C
+    C --> D["Pictures from<br>every side"]
+    D --> E{"Looks right?"}
+    E -- "Fix it" --> C
+    E -- "Yes" --> F[".rbxm for Studio"]
 ```
 
-Settings: `PLACEVIEW_LUNE` points at a Lune binary. `PLACEVIEW_PLAYWRIGHT` points at an existing Playwright install.
+1. **It starts with good pieces.** 27 generators make things like rooms, roofs, trees, lamps and fences, with the trim and uneven color already done. [See them all](docs/GENERATORS.md).
+2. **It designs what's missing.** Anything else is made from basic shapes that can be repeated, bent, ringed and mirrored.
+3. **It checks its work.** After building, Claude gets pictures from all sides, a list of floating or flickering parts, and anything that strays from your game's colors and materials. It gets up to two rounds of fixes.
+4. **The preview is matched to Studio.** Colors were measured against 42 materials photographed in real Roblox Studio. [See the comparison](docs/LOOK-MATCH.md).
 
-## Options
+## Good to know
 
-| Option | Meaning |
+- **Parts only.** No meshes, scripts, sound, animation or characters.
+- **Opened files can be viewed, not edited.**
+- **Reloading the page clears your versions,** so download what you want to keep.
+- **Up close, leaves are visibly round balls,** and very large rocks look blocky.
+- **Grass is a little darker in the app** than in Studio. Metal and glowing parts also differ a bit.
+- **Very large games may not finish loading** when their scripts run.
+
+## For developers
+
+| Page | What's in it |
 |---|---|
-| `--run N` | Run the place's scripts for N simulated seconds first (code-built worlds need this) |
-| `--server-only` | Don't run client scripts |
-| `--views game,overview,top,player` | Pick views. `game` is the camera after the run, `player` is Roblox's default third-person camera behind the first character |
-| `--view "x,y,z>x,y,z@fov"` | An extra view from a point toward a point |
-| `--size 1280x720` | Picture size |
-| `--png` | PNG instead of JPEG |
-| `--press "E@3,Space@5"` | Press keys at simulated seconds |
-| `--click "Play@2"` | Click a button by its text or name at a simulated second |
-| `--driver file.luau` | Run a client-side script that returns `function(api)`. `api` has `player`, `wait`, `press`, `hold`, `click`, `button`, `fire` and `log` |
-| `--out DIR` | Where to write the pictures, `scene.json` and `scene.report.json` |
+| [Add a generator](docs/GENERATORS.md) | Teach the app to make a new kind of thing |
+| [placeview](docs/PLACEVIEW.md) | The command line: pictures of any Roblox place without Studio, also in the cloud |
+| [Decisions](docs/DECISIONS.md) | What was chosen, and why |
+| [Look match](docs/LOOK-MATCH.md) | How close the preview is to Studio |
 
-`scene.report.json` lists script errors with tracebacks, print and warn output, members that aren't emulated, default values that were guessed, and real time spent per script. Add `--profile` to `lune run lune/export` to time every module function.
-
-## What it doesn't do (yet)
-
-- **Physics, animation, particles, sound.** The calls succeed quietly. Pictures show the world as built, not in motion.
-- **Uploaded assets.** Meshes, images and decals by asset id can't be fetched offline, so they're drawn as boxes and counted as placeholders. Meshes built with `EditableMesh` and images painted with `EditableImage` are drawn exactly (images at up to 512 pixels a side).
-- **On-screen UI.** ScreenGuis are not drawn yet; SurfaceGui text is.
-- **Terrain voxels saved in a place file.** Terrain built with `Fill*` calls during a run is drawn. Holes made with Air aren't cut.
-- **Speed.** Lune's `Vector3`/`CFrame` are host objects, roughly 50 to 100 times slower than Roblox's built-in vectors in tight loops. A game that bakes many meshes or paints textures at startup takes 20 to 70 seconds of real time to boot.
-
-## Checks
-
-```
-bash scripts/check.sh           # format, lint, Lune specs, and the app: kit, build loop, server, .rbxm round trips
-bash scripts/check.sh --render  # plus a test place and the whole page in Chromium, at 1440x900 and 390x844
-node scripts/pictures.mjs       # redraws docs/pictures; add kit, examples or page to redraw only that
+```bash
+bash scripts/check.sh            # format, lint and tests
+bash scripts/check.sh --render   # the same, plus the whole page in a real browser at two sizes
+node scripts/pictures.mjs        # redraws the pictures; add kit, examples, page or readme for only those
 ```

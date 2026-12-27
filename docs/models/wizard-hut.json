@@ -1,0 +1,441 @@
+{
+ "name": "Wizard's Hut",
+ "pieces": [
+  {
+   "id": "land",
+   "tool": "ground",
+   "settings": {
+    "width": 38,
+    "depth": 34,
+    "color": "#64804a"
+   },
+   "at": [
+    0,
+    0,
+    0
+   ],
+   "turn": 0
+  },
+  {
+   "id": "hut",
+   "tool": "room",
+   "settings": {
+    "width": 14,
+    "depth": 11,
+    "height": 8.5,
+    "finish": "timber_frame",
+    "color": "#d3c4a2",
+    "age": 0.7,
+    "moss": 0.5,
+    "front": [
+     {
+      "kind": "door",
+      "x": 3,
+      "width": 3.6,
+      "height": 7,
+      "y": 0,
+      "arch": true,
+      "color": "#5d4a78",
+      "glazed": true
+     },
+     {
+      "kind": "window",
+      "x": -3,
+      "width": 3.6,
+      "height": 3.6,
+      "y": 2.8,
+      "lit": true,
+      "arch": true
+     }
+    ],
+    "left": [
+     {
+      "kind": "window",
+      "x": 0,
+      "width": 3,
+      "height": 3.4,
+      "y": 2.8,
+      "lit": true
+     }
+    ],
+    "right": [
+     {
+      "kind": "window",
+      "x": 0,
+      "width": 3,
+      "height": 3.4,
+      "y": 2.8,
+      "lit": true
+     }
+    ]
+   },
+   "at": [
+    2,
+    0,
+    3
+   ],
+   "turn": 0
+  },
+  {
+   "id": "thatch",
+   "tool": "roof",
+   "settings": {
+    "width": 14,
+    "depth": 11,
+    "pitch": 50,
+    "overhang": 1.6,
+    "material": "thatch",
+    "moss": 0.65,
+    "age": 0.6,
+    "gable_color": "#d3c4a2"
+   },
+   "at": [
+    2,
+    8.5,
+    3
+   ],
+   "turn": 0
+  },
+  {
+   "id": "chimney",
+   "tool": "chimney",
+   "settings": {
+    "height": 8,
+    "material": "stone",
+    "color": "#86827a"
+   },
+   "at": [
+    7,
+    10.5,
+    5.5
+   ],
+   "turn": 0
+  },
+  {
+   "id": "old_tree",
+   "tool": "tree",
+   "settings": {
+    "height": 33,
+    "kind": "oak",
+    "lean": 19,
+    "fullness": 1.1,
+    "leaf_color": "#5c7440"
+   },
+   "at": [
+    -11.2,
+    0,
+    8.6
+   ],
+   "turn": 0
+  },
+  {
+   "id": "path",
+   "tool": "path",
+   "settings": {
+    "length": 13,
+    "width": 3.6,
+    "curve": 1.2
+   },
+   "at": [
+    5,
+    0,
+    -9.8
+   ],
+   "turn": 0
+  },
+  {
+   "id": "rocks_left",
+   "tool": "rock",
+   "settings": {
+    "size": 5,
+    "moss": 1,
+    "color": "#75806a"
+   },
+   "at": [
+    -13.5,
+    0,
+    -1
+   ],
+   "turn": 0
+  },
+  {
+   "id": "rocks_right",
+   "tool": "rock",
+   "settings": {
+    "size": 3.8,
+    "moss": 1,
+    "color": "#75806a"
+   },
+   "at": [
+    13,
+    0,
+    -4
+   ],
+   "turn": 60
+  },
+  {
+   "id": "cauldron_belly",
+   "tool": "part",
+   "settings": {
+    "shape": "Cylinder",
+    "roll": 90,
+    "size_x": 1.8,
+    "size_y": 4,
+    "size_z": 4,
+    "material": "Metal",
+    "color": "#34343a"
+   },
+   "at": [
+    -5.5,
+    2.3,
+    -8
+   ],
+   "turn": 0
+  },
+  {
+   "id": "cauldron_base",
+   "tool": "part",
+   "settings": {
+    "shape": "Cylinder",
+    "roll": 90,
+    "size_x": 0.6,
+    "size_y": 3.2,
+    "size_z": 3.2,
+    "material": "Metal",
+    "color": "#2c2c31"
+   },
+   "at": [
+    -5.5,
+    1.2,
+    -8
+   ],
+   "turn": 0
+  },
+  {
+   "id": "cauldron_neck",
+   "tool": "part",
+   "settings": {
+    "shape": "Cylinder",
+    "roll": 90,
+    "size_x": 0.4,
+    "size_y": 3.5,
+    "size_z": 3.5,
+    "material": "Metal",
+    "color": "#2c2c31"
+   },
+   "at": [
+    -5.5,
+    3.35,
+    -8
+   ],
+   "turn": 0
+  },
+  {
+   "id": "cauldron_rim",
+   "tool": "part",
+   "settings": {
+    "shape": "Cylinder",
+    "roll": 90,
+    "size_x": 0.35,
+    "size_y": 4.2,
+    "size_z": 4.2,
+    "material": "Metal",
+    "color": "#414148"
+   },
+   "at": [
+    -5.5,
+    3.7,
+    -8
+   ],
+   "turn": 0
+  },
+  {
+   "id": "brew",
+   "tool": "part",
+   "settings": {
+    "shape": "Cylinder",
+    "roll": 90,
+    "size_x": 0.12,
+    "size_y": 3.5,
+    "size_z": 3.5,
+    "material": "Neon",
+    "color": "#79c65a",
+    "light": 12,
+    "light_color": "#9be57a"
+   },
+   "at": [
+    -5.5,
+    3.87,
+    -8
+   ],
+   "turn": 0
+  },
+  {
+   "id": "bubble_a",
+   "tool": "part",
+   "settings": {
+    "shape": "Ball",
+    "size_x": 1.1,
+    "size_y": 1.1,
+    "size_z": 1.1,
+    "material": "SmoothPlastic",
+    "color": "#9bdc78"
+   },
+   "at": [
+    -6.2,
+    4.1,
+    -8.4
+   ],
+   "turn": 0
+  },
+  {
+   "id": "bubble_b",
+   "tool": "part",
+   "settings": {
+    "shape": "Ball",
+    "size_x": 0.75,
+    "size_y": 0.75,
+    "size_z": 0.75,
+    "material": "SmoothPlastic",
+    "color": "#b4e892"
+   },
+   "at": [
+    -4.9,
+    4.05,
+    -8.6
+   ],
+   "turn": 0
+  },
+  {
+   "id": "bubble_c",
+   "tool": "part",
+   "settings": {
+    "shape": "Ball",
+    "size_x": 1.3,
+    "size_y": 1.3,
+    "size_z": 1.3,
+    "material": "SmoothPlastic",
+    "color": "#8dd06b"
+   },
+   "at": [
+    -5.1,
+    4.1,
+    -7.3
+   ],
+   "turn": 0
+  },
+  {
+   "id": "log_a",
+   "tool": "part",
+   "settings": {
+    "shape": "Cylinder",
+    "size_x": 5,
+    "size_y": 0.9,
+    "size_z": 0.9,
+    "color": "#5b4030"
+   },
+   "at": [
+    -5.5,
+    0.45,
+    -8
+   ],
+   "turn": 25
+  },
+  {
+   "id": "log_b",
+   "tool": "part",
+   "settings": {
+    "shape": "Cylinder",
+    "size_x": 4.8,
+    "size_y": 0.94,
+    "size_z": 0.94,
+    "color": "#6a4a36"
+   },
+   "at": [
+    -5.5,
+    0.47,
+    -8
+   ],
+   "turn": -50
+  },
+  {
+   "id": "embers",
+   "tool": "part",
+   "settings": {
+    "shape": "Cylinder",
+    "roll": 90,
+    "size_x": 0.6,
+    "size_y": 2.6,
+    "size_z": 2.6,
+    "material": "Neon",
+    "color": "#e5803c",
+    "light": 8,
+    "light_color": "#ff9a4d"
+   },
+   "at": [
+    -5.5,
+    0.3,
+    -8
+   ],
+   "turn": 0
+  },
+  {
+   "id": "lantern",
+   "tool": "lamp",
+   "settings": {
+    "style": "wood_post",
+    "height": 7.5
+   },
+   "at": [
+    9.5,
+    0,
+    -7
+   ],
+   "turn": 10
+  },
+  {
+   "id": "barrel",
+   "tool": "barrel",
+   "settings": {
+    "age": 0.6
+   },
+   "at": [
+    10.8,
+    0,
+    -0.5
+   ],
+   "turn": 0
+  },
+  {
+   "id": "bush",
+   "tool": "bush",
+   "settings": {
+    "width": 4,
+    "height": 2.3,
+    "depth": 2.2,
+    "flowers": 0.4,
+    "flower_color": "#8d6fb0"
+   },
+   "at": [
+    -3.2,
+    0,
+    -4.2
+   ],
+   "turn": 0
+  },
+  {
+   "id": "flowers",
+   "tool": "flowers",
+   "settings": {
+    "width": 3,
+    "color": "#8d6fb0"
+   },
+   "at": [
+    1,
+    0,
+    -4
+   ],
+   "turn": 0
+  }
+ ]
+}

@@ -1,5 +1,6 @@
-// Redraws the pictures in docs/pictures: the kit sheet, every recorded example from 3 views, and the page.
-//   node scripts/pictures.mjs [kit] [examples] [page]
+// Redraws the pictures in docs/pictures: the kit sheet, every recorded example from 3 views, the page, and the README's own.
+// The README also shows models Claude built from a sentence; their recipes are kept in docs/models.
+//   node scripts/pictures.mjs [kit] [examples] [page] [readme]
 import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
@@ -7,8 +8,9 @@ import { createServer } from "../app/server.mjs";
 import { ROOT, closeRenderer, takePictures } from "../app/render.js";
 import { runBuild } from "../app/ai.js";
 import { listExamples, recordedClient } from "../app/recorded.js";
-import { buildModel } from "../app/recipe.js";
-import { toScene } from "../app/spec.js";
+import { mul, pose } from "../app/cframe.js";
+import { buildModel, readDoc } from "../app/recipe.js";
+import { boundsOf, partsOf, toScene, walk } from "../app/spec.js";
 
 const OUT = path.join(ROOT, "docs", "pictures");
 const want = process.argv.slice(2);
@@ -55,6 +57,47 @@ async function examples() {
 	}
 }
 
+const built = (slug) => buildModel(readDoc(JSON.parse(fs.readFileSync(path.join(ROOT, "docs", "models", `${slug}.json`), "utf8"))));
+async function example(slug, change) {
+	const e = listExamples().find((x) => x.slug === slug);
+	const quick = async (_, views) => views.map((name) => ({ name, jpeg: Buffer.from("") }));
+	let { doc } = await runBuild({ instruction: e.prompt, client: recordedClient(e.turns), takePictures: quick });
+	if (change !== undefined) ({ doc } = await runBuild({ instruction: "", doc, client: recordedClient(e.refinements[change].turns), takePictures: quick }));
+	return buildModel(doc);
+}
+
+// Several models standing on one floor. Each is [model, x, z, turn].
+function together(placed) {
+	const children = placed.map(([model, x, z, turn]) => {
+		const { min, max } = boundsOf(partsOf(model));
+		const at = mul(pose([x, 0, z], [0, turn, 0]), pose([-(min[0] + max[0]) / 2, -min[1], -(min[2] + max[2]) / 2]));
+		const copy = structuredClone(model);
+		for (const [n] of walk(copy)) if (n.cf) n.cf = mul(at, n.cf);
+		return copy;
+	});
+	return toScene({ class: "Model", name: "together", children });
+}
+
+async function readme() {
+	const out = dir("readme");
+	const one = async (scene, view, file, size) => fs.writeFileSync(path.join(out, file), (await takePictures(scene, [view], size))[0].jpeg);
+	const from = (look, away, fov, reach = 90) => ({ name: "readme", look, pos: look.map((v, i) => v + away[i]), fov, reach });
+	const [cottage, autumn, lighthouse] = await Promise.all([example("cottage"), example("cottage", 0), example("lighthouse")]);
+	// The camera looks toward +Z, so x runs right to left in the picture.
+	const row = together([
+		[built("prop-panic-dragon"), 78, -10, -12],
+		[lighthouse, 53, 18, 24],
+		[built("cloudwright-truck"), 28, -20, 14],
+		[cottage, -1, 16, 30],
+		[built("prop-panic-truck"), -30, -20, 20],
+		[built("wizard-hut"), -58, 12, 30],
+		[built("cloudwright-boat"), -84, -12, -16],
+	]);
+	await one(row, from([-2, 19, 0], [0, 58, -215], 18.6, 130), "hero.jpg", { width: 2000, height: 700 });
+	const tile = { width: 900, height: 700 };
+	for (const [name, model] of [["cottage", cottage], ["autumn", autumn], ...["wizard-hut", "prop-panic-truck", "prop-panic-dragon", "cloudwright-truck", "cloudwright-boat"].map((n) => [n, built(n)])]) await one(toScene(model), "left", `${name}.jpg`, tile);
+}
+
 async function thePage() {
 	for (const [name, viewport, slug] of [["desktop", { width: 1440, height: 900 }, "cottage"], ["phone", { width: 390, height: 844 }, "bus-stop"]]) {
 		const page = await browser.newPage({ viewport, deviceScaleFactor: 2, hasTouch: name === "phone", isMobile: name === "phone" });
@@ -73,7 +116,9 @@ async function thePage() {
 }
 
 try {
-	await Promise.all([wants("kit") && kit(), wants("examples") && examples(), wants("page") && thePage()]);
+	await Promise.all([wants("kit") && kit(), wants("examples") && examples(), wants("readme") && readme()]);
+	// Last, because the start screen shows the thumbnails that examples() just drew.
+	if (wants("page")) await thePage();
 } finally {
 	await browser.close();
 	await closeRenderer();
