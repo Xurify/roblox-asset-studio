@@ -24,6 +24,12 @@ How close is the app's picture to Studio's? Two of the owner's games were built 
 | 8 | Shadow edges | Studio's soften with distance. Ours are equally soft everywhere | Open |
 | 9 | Fog | Close at mid distance; far islands are a little too clear here | Open |
 
+## Models in Studio
+
+Top: before, in Studio. Middle: now, in Studio. Bottom: now, in the app. Lawns are still a little darker and grayer in the app.
+
+![Three models: Studio before, Studio now, app now](pictures/look-match/models.jpg)
+
 ## What this means for models
 
 - Light, shade and color can be trusted to within a small step (SmoothPlastic delta E 6.7, gray floor 4.5, median across 42 materials 7.5).

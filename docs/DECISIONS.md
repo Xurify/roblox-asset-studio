@@ -16,6 +16,10 @@ Each entry says what was chosen, why, and what was actually read or measured.
 - **Second game: Cloudwright,** because it uses Roblox's built-in materials, as the kit does. Catalyst Isles is nearly all SmoothPlastic.
 - **Materials are projected from the nearest side, in studs,** on wedges and meshes, so grain keeps its real size on every shape.
 
+- **Light and materials were fitted again to 42 materials photographed in Studio,** each in white, green and pink. The middle color error fell from 11.6 to 7.5 (CIE Lab). `scripts/swatches.mjs` measures it. This replaces the two-screenshot fit above wherever they differ.
+- **Glass is solid at transparency 0,** glowing parts keep their hue, and deep water hides the sky under it, all as in the Studio photos.
+- **The page color follows the renderer's backdrop,** so a model stands in the page and not in a box.
+
 ## Model format and kit
 
 - **The kit is JavaScript, in `app/kit/`, not Luau.** The server, the tests and the AI's tools are all Node, so a generator call needs no second process and a model redraws at once. Lune is used only to write and read Roblox files.
@@ -24,7 +28,12 @@ Each entry says what was chosen, why, and what was actually read or measured.
 - **The pivot is set twice.** `WorldPivotData` on the model, and `PivotOffset` on the primary part, which is what Studio reads once a primary part exists. This is from knowledge of the engine and isn't checked in Studio.
 - **Timber always lies along its own X.** Our wood grain runs that way, so posts and beams share one direction. Roblox's grain direction on tall parts wasn't measured.
 - **Signs use a SurfaceGui with a built-in font.** The brief's list has no text, but a bus stop without a name looked unfinished, and it needs no upload.
-- **Leaves are many small tumbled blocks,** not balls or a few big boxes. The first tries, with 8 big blocks a crown, looked like stacked crates.
+- **Leaves are overlapping balls of several sizes, in `Grass`, and `Snow` for blossom.** They replace tumbled `LeafyGrass` blocks, which read as boulders. Studio samples showed `LeafyGrass` turns green very dark and pink brown. Trees use fewer parts than before. Against it: up close the balls can still be seen.
+- **Thatch has its own slope:** wedge courses that tuck under each other, a ragged eave and a round ridge, instead of tiles.
+- **Moss is sunken balls on thick things and thin overlapping discs on boards,** so it never shows through and never looks like a square tile.
+- **Rocks are staggered beveled blocks in two stone materials with a dark foot.** Steeper tilts left holes, and corner wedges made pointed pyramids. The biggest rocks still look blocky.
+- **A lit window is glass in front of a small warm room** with curtains, a shaded ceiling and a sill, not a yellow pane.
+- **Lawns get faint patches and a few tufts at the back and corners,** away from paths and buildings.
 - **Faults are measured, not only looked for.** Pictures hide a lamp that hangs 0.1 studs off its beam. `app/inspect.js` found that in the market stall, and the AI gets the same list.
 - **6,000 parts is the ceiling,** and 1,500 for one designed object. The examples use about 600 to 1,400.
 
