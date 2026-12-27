@@ -20,6 +20,15 @@ import { partsOf, validate } from "../app/spec.js";
 const root = path.resolve(import.meta.dirname, "..");
 const blank = async (_, views) => views.map((name) => ({ name, jpeg: Buffer.from("x") }));
 
+// Windows and macOS keep only one of two such files. Model.luau and model.luau once made every download hang there.
+test("no two files differ only by upper and lower case", () => {
+	const listed = spawnSync("git", ["ls-files"], { cwd: root, encoding: "utf8" });
+	assert.equal(listed.status, 0, listed.stderr);
+	const files = listed.stdout.trim().split("\n");
+	const lower = files.map((f) => f.toLowerCase());
+	assert.deepEqual(files.filter((_, i) => lower.indexOf(lower[i]) !== lower.lastIndexOf(lower[i])), []);
+});
+
 describe("kit", () => {
 	for (const [tool, def] of Object.entries(KIT)) {
 		test(`${tool} builds valid parts at its smallest, largest and default settings`, () => {

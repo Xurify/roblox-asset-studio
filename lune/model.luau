@@ -5,7 +5,7 @@ local fs = require("@lune/fs")
 local process = require("@lune/process")
 local roblox = require("@lune/roblox")
 local serde = require("@lune/serde")
-local Model = require("./Model")
+local Model = require("./ModelIO")
 
 local verb, input, output = process.args[1], process.args[2], process.args[3]
 if verb == "write" and output then

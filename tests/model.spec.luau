@@ -1,7 +1,7 @@
 --!nocheck
 -- A model spec written to .rbxm and read back must be the same model.
 local roblox = require("@lune/roblox")
-local Model = require("../lune/Model")
+local Model = require("../lune/ModelIO")
 local T = require("./t")
 
 local TILTED = { 3, 4, -5, 0, 0, 1, 0.6, 0.8, 0, -0.8, 0.6, 0 }

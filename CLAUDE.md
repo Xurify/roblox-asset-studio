@@ -9,7 +9,7 @@ Private repository https://github.com/Xurify/roblox-asset-studio. It began as **
 - `app/recipe.js`: a model as a list of generator calls, and the AI's tools. `app/spec.js`: the parts that become a picture and a `.rbxm`. `app/inspect.js`: finds floating parts and flickering faces.
 - `app/ai.js`: the build loop. `app/live.js` (Claude) and `app/recorded.js` (transcripts in `examples/`) are its two clients. `app/prompt.js`: the system prompt.
 - `app/render.js`: pictures in headless Chromium.
-- `lune/Model.luau`, `lune/model.luau`: spec to `.rbxm` and back.
+- `lune/ModelIO.luau`, `lune/model.luau`: spec to `.rbxm` and back.
 - `lune/engine/`: a fake Roblox engine for Lune (clock, signals, remotes, player, EditableMesh, EditableImage).
 - `lune/Scene.luau`, `lune/export.luau`: turn a place into `scene.json` + `scene.bin`.
 - `web/render.js`, `materials.js`, `template.js`: the three.js renderer and the light models are shown in.
