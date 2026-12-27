@@ -66,4 +66,7 @@ Each entry says what was chosen, why, and what was actually read or measured.
 - **Scripts in an opened place run only when asked.** They run in the fake engine, but it is still someone else's code.
 - **Models stand on a plain backdrop, places keep their own sky.** The light is the same as in Studio's template either way.
 - **Only the newest step is drawn while building,** at most one every 0.7 seconds, each as a cross-fade.
+- **The game picker is our own menu with pictures,** not the browser's dropdown, which looked foreign and can't show what a game looks like. It works with the arrow keys and Escape. Forgetting a game takes two presses instead of a browser pop-up.
+- **The prompt is one card.** The words, the game and the button were three boxes inside each other.
+- **A timer runs while building,** because a new design takes minutes and a still page looks stuck.
 - **The start screen shows the examples as pictures,** because an empty view looked cold.

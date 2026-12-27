@@ -57,7 +57,7 @@ Both trucks below came from the same words, **"a food truck that sells ice cream
 2. Turn to a view that shows the style and press **Match this game's look**. Two or three views work better than one.
 3. Describe a model. It follows the game's colors, materials, shapes and level of detail.
 
-If a game is too big to run here, use **Add screenshots** instead.
+If a game is too big to run here, open **Match a game** and add screenshots of it instead.
 
 **It keeps the set consistent.** The last three models you downloaded for a game are shown to Claude the next time you build for it, and objects it designed for them can be used again.
 
@@ -122,6 +122,7 @@ flowchart LR
 ## Good to know
 
 - **Parts only.** No meshes, scripts, sound, animation or characters.
+- **One model at a time, not whole worlds.** A model can have up to 6,000 parts, enough for a small scene.
 - **Opened files can be viewed, not edited.**
 - **Reloading the page clears your versions,** so download what you want to keep.
 - **Up close, leaves are visibly round balls,** and very large rocks look blocky.

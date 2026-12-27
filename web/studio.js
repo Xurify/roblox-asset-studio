@@ -118,8 +118,15 @@ let job = null;
 const model = () => (opened ? null : versions[current]);
 const count = (n) => `${n.toLocaleString("en")} ${n === 1 ? "part" : "parts"}`;
 
+const icon = (name, cls = "") => `<svg class="icon ${cls}" aria-hidden="true"><use href="#i-${name}" /></svg>`;
+const el = (tag, props = {}, ...inside) => {
+	const e = Object.assign(document.createElement(tag), props);
+	e.append(...inside);
+	return e;
+};
+
 function say(text, bad = false) {
-	$("status").textContent = text;
+	$("said").textContent = text;
 	$("status").classList.toggle("bad", bad);
 }
 
@@ -148,6 +155,7 @@ function refresh() {
 	$("ask").textContent = m ? "Change it" : "Describe a model";
 	$("prompt").placeholder = m ? "older, add moss, make the roof green" : "a cozy wooden bus stop with a lamp";
 	$("prompt").disabled = $("go").disabled = !state.ready || busy;
+	$("prompt").hidden = !state.ready;
 	$("go").textContent = m ? "Change" : "Build";
 	$("go").hidden = busy;
 	$("stop").hidden = !busy;
@@ -155,11 +163,14 @@ function refresh() {
 	$("note").textContent = m || opened ? "To use your own words, set ANTHROPIC_API_KEY and restart." : "No ANTHROPIC_API_KEY is set, so only these examples can be built.";
 
 	if (!state.looks.some((l) => l.id === look)) look = "";
-	const pick = $("look");
-	pick.replaceChildren(new Option("No game", ""), ...state.looks.map((l) => new Option(l.set ? `${l.name} (${l.set} made)` : l.name, l.id)));
-	pick.value = look;
-	pick.disabled = $("shots").disabled = $("forget").disabled = busy;
-	$("forget").hidden = !look;
+	const game = state.looks.find((l) => l.id === look);
+	$("game").classList.toggle("on", Boolean(game));
+	$("game").dataset.look = look;
+	$("game").disabled = busy;
+	$("game").innerHTML = game ? icon("chevron", "chevron") : icon("game") + icon("chevron", "chevron");
+	$("game").insertBefore(el("span", { textContent: game ? `Matching ${game.name}` : "Match a game" }), $("game").lastChild);
+	if (game) $("game").prepend(el("img", { src: pictureOf(game), alt: "" }));
+	if (busy) closeGames();
 
 	const chips = [];
 	if (!busy && opened && !opened.isModel && opened.facts !== count(0)) chips.push(chip(opened.look ? "Add this view too" : "Match this game's look", { match: "" }, matchGame));
@@ -190,7 +201,9 @@ function refresh() {
 			const li = document.createElement("li");
 			const b = document.createElement("button");
 			b.type = "button";
-			b.textContent = v.label;
+			if (v.thumb) b.append(el("img", { src: v.thumb, alt: "" }));
+			b.append(el("span", { textContent: v.label }));
+			b.title = v.label;
 			b.disabled = busy;
 			if (i === current) b.setAttribute("aria-current", "true");
 			b.onclick = () => {
@@ -224,6 +237,12 @@ async function build({ prompt, example, step = 0, label }) {
 	const base = model();
 	const stop = new AbortController();
 	job = stop;
+	const began = Date.now();
+	const tell = () => {
+		const s = Math.floor((Date.now() - began) / 1000);
+		$("clock").textContent = s < 3 ? "" : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+	};
+	const clock = setInterval(tell, 1000);
 	say("Starting");
 	refresh();
 	const before = { shown, bin: opened?.bin };
@@ -268,6 +287,8 @@ async function build({ prompt, example, step = 0, label }) {
 		if (!stop.signal.aborted) failed = e instanceof TypeError ? "Can't reach the server. Is it still running?" : e.message;
 	}
 	clearTimeout(timer);
+	clearInterval(clock);
+	$("clock").textContent = "";
 	job = null;
 	if (result) {
 		if (!base) versions = [];
@@ -280,6 +301,8 @@ async function build({ prompt, example, step = 0, label }) {
 		say(result.said || "");
 		refresh();
 		show(result.scene, null);
+		versions[current].thumb = thumb();
+		refresh();
 	} else {
 		opened = wasOpened;
 		say(failed || "Stopped", Boolean(failed));
@@ -287,6 +310,20 @@ async function build({ prompt, example, step = 0, label }) {
 		if (before.shown && before.shown !== shown) show(before.shown, before.bin);
 		else if (!before.shown && shown) clearView();
 	}
+}
+
+// The model as it stands on screen, small, for the list of versions.
+function thumb() {
+	const { top, bottom } = freeSpace();
+	const k = canvas.height / innerHeight;
+	const free = Math.max(60, innerHeight - top - bottom) * k;
+	const w = Math.min(canvas.width, free * 1.27);
+	const h = w / 1.27;
+	const c = el("canvas", { width: 140, height: 110 });
+	viewer.composer.passes[0].camera = viewer.camera;
+	viewer.composer.render();
+	c.getContext("2d").drawImage(canvas, (canvas.width - w) / 2, top * k + (free - h) / 2, w, h, 0, 0, 140, 110);
+	return c.toDataURL("image/jpeg", 0.85);
 }
 
 function clearView() {
@@ -367,11 +404,14 @@ function choose(id) {
 
 const lookFailed = (e) => say(e instanceof TypeError ? "Can't reach the server. Is it still running?" : e.message, true);
 
+// prop-panic.rbxl is Prop Panic to a person.
+const titleOf = (file) => file.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim().replace(/(^| )\p{Ll}/gu, (c) => c.toUpperCase());
+
 async function matchGame() {
 	const { id, name } = opened;
 	try {
 		viewer.composer.render();
-		await saveLook(name.replace(/\.[^.]+$/, ""), [shotOf(canvas, canvas.width, canvas.height)], id);
+		await saveLook(titleOf(name), [shotOf(canvas, canvas.width, canvas.height)], id);
 		if (opened) opened.look = true;
 		say("New models will match this game. Turn to another view and add it for a closer match.");
 	} catch (e) {
@@ -380,11 +420,12 @@ async function matchGame() {
 	refresh();
 }
 
-async function addScreenshots(files) {
+const pictureOf = (l) => `/api/looks/${encodeURIComponent(l.id)}/picture?n=${l.pictures}`;
+let addTo = ""; // the game new screenshots belong to; empty for a new one
+
+async function addScreenshots(files, name) {
 	if (!files.length || job) return;
-	const known = state.looks.find((l) => l.id === look)?.name;
-	const name = known || prompt("What is the game called?")?.trim();
-	if (!name) return;
+	if (!name) return nameGame(files);
 	try {
 		const shots = [];
 		for (const f of files.slice(0, 4)) {
@@ -401,30 +442,137 @@ async function addScreenshots(files) {
 	refresh();
 }
 
-$("look").onchange = () => {
-	choose($("look").value);
-	refresh();
-};
-$("shots").onclick = () => $("images").click();
-$("images").onchange = async () => {
-	const files = [...$("images").files];
-	$("images").value = "";
-	await addScreenshots(files);
-};
-$("forget").onclick = async () => {
-	const l = state.looks.find((x) => x.id === look);
-	if (!l || !confirm(`Forget the look of ${l.name}, and the objects designed for it?`)) return;
+// ---- the menu of games
+
+function openGames(content = gameList()) {
+	const was = !$("games").hidden;
+	$("games").replaceChildren(...content);
+	$("games").hidden = false;
+	$("game").setAttribute("aria-expanded", "true");
+	if (!was) $("games").animate([{ opacity: 0, transform: "translateY(4px) scale(0.98)" }, { opacity: 1, transform: "none" }], { duration: calm.matches ? 1 : 150, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+	($("games").querySelector("input, [aria-pressed=true]") || $("games").querySelector("button"))?.focus();
+}
+
+function closeGames(back = false) {
+	if ($("games").hidden) return;
+	$("games").hidden = true;
+	$("game").setAttribute("aria-expanded", "false");
+	if (back) $("game").focus();
+}
+
+function row({ picture, glyph, name, about, chosen }, run) {
+	const b = el("button", { type: "button", className: "row", innerHTML: picture ? "" : icon(glyph), onclick: run });
+	if (picture) b.append(el("img", { src: picture, alt: "" }));
+	b.append(el("span", { className: "words" }, el("b", { textContent: name }), ...(about ? [el("small", { textContent: about })] : [])));
+	if (chosen !== undefined) b.setAttribute("aria-pressed", String(chosen));
+	if (chosen) b.insertAdjacentHTML("beforeend", icon("check", "tick"));
+	return b;
+}
+
+function gameList() {
+	const pick = (id) => () => {
+		choose(id);
+		refresh();
+		closeGames(true);
+	};
+	const browse = (name) => () => {
+		addTo = name;
+		$("images").click();
+	};
+	const made = (l) => (l.set ? `${l.set} ${l.set === 1 ? "model" : "models"} made for it` : `${l.pictures} ${l.pictures === 1 ? "picture" : "pictures"}`);
+	const games = state.looks.map((l) => {
+		const forget = el("button", { type: "button", className: "forget", innerHTML: icon("trash") });
+		forget.setAttribute("aria-label", `Forget ${l.name}`);
+		// The first press asks, the second does it; looking away takes the question back.
+		const ask = (sure) => {
+			forget.classList.toggle("sure", sure);
+			if (sure) forget.textContent = "Forget";
+			else forget.innerHTML = icon("trash");
+			forget.setAttribute("aria-label", sure ? `Yes, forget ${l.name} and the objects designed for it` : `Forget ${l.name}`);
+		};
+		forget.onclick = () => (forget.classList.contains("sure") ? forgetGame(l) : ask(true));
+		forget.onblur = () => ask(false);
+		return el("li", { id: `game-${l.id}` }, row({ picture: pictureOf(l), name: l.name, about: made(l), chosen: l.id === look }, pick(l.id)), forget);
+	});
+	const now = state.looks.find((l) => l.id === look);
+	if (!games.length)
+		return [
+			el("p", { className: "hint", textContent: "New models can follow the colors, materials and shapes of your game. Open the game and press Match this game's look, or use pictures of it." }),
+			row({ glyph: "folder", name: "Open the game" }, () => (closeGames(), $("file").click())),
+			row({ glyph: "image", name: "Use screenshots" }, browse("")),
+		];
+	return [
+		el("ul", {}, el("li", {}, row({ glyph: "game", name: "No game", about: "The app's own style", chosen: !look }, pick(""))), ...games),
+		el("hr"),
+		...(now ? [row({ glyph: "image", name: `Add screenshots to ${now.name}` }, browse(now.name))] : []),
+		row({ glyph: "folder", name: "Open another game" }, () => (closeGames(), $("file").click())),
+		row({ glyph: "plus", name: "New game from screenshots" }, browse("")),
+	];
+}
+
+function nameGame(files) {
+	const input = el("input", { type: "text", id: "called", maxLength: 60, autocomplete: "off" });
+	const save = async () => {
+		const name = input.value.trim();
+		if (!name) return input.focus();
+		closeGames(true);
+		await addScreenshots(files, name);
+	};
+	// It sits inside the page's own form, so Enter is handled here.
+	input.onkeydown = (e) => {
+		if (e.key !== "Enter" || e.isComposing) return;
+		e.preventDefault();
+		save();
+	};
+	openGames([
+		el(
+			"div",
+			{ id: "naming" },
+			el("label", { htmlFor: "called", textContent: "What is the game called?" }),
+			input,
+			el("div", {}, el("button", { type: "button", className: "quiet", textContent: "Cancel", onclick: () => closeGames(true) }), el("button", { type: "button", className: "strong", textContent: "Save", onclick: save }))
+		),
+	]);
+}
+
+async function forgetGame(l) {
 	try {
 		const res = await fetch(`/api/looks/${encodeURIComponent(l.id)}`, { method: "DELETE" });
 		if (!res.ok) throw new Error(await problem(res));
 		state.looks = (await res.json()).looks;
-		choose("");
-		say("");
+		if (look === l.id) choose("");
+		refresh();
+		openGames();
 	} catch (e) {
+		closeGames(true);
 		lookFailed(e);
 	}
-	refresh();
+}
+
+$("game").onclick = () => ($("games").hidden ? openGames() : closeGames());
+$("images").onchange = async () => {
+	const files = [...$("images").files];
+	$("images").value = "";
+	if (addTo) closeGames(true);
+	await addScreenshots(files, addTo);
 };
+addEventListener("pointerdown", (e) => {
+	if (!$("games").contains(e.target) && !$("game").contains(e.target)) closeGames();
+});
+$("form").addEventListener("keydown", (e) => {
+	if ($("games").hidden) return;
+	if (e.key === "Escape") closeGames(true);
+	const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+	if (!step) return;
+	const rows = [...$("games").querySelectorAll(".row")];
+	if (!rows.length) return;
+	e.preventDefault();
+	const at = rows.findIndex((x) => x.parentElement.contains(document.activeElement) && (x === document.activeElement || x.parentElement.tagName === "LI"));
+	rows[(at + step + rows.length) % rows.length].focus();
+});
+$("games").addEventListener("focusout", (e) => {
+	if (e.relatedTarget && !$("form").contains(e.relatedTarget)) closeGames();
+});
 
 $("open").onclick = () => $("file").click();
 $("file").onchange = () => {
@@ -441,7 +589,7 @@ addEventListener("drop", (e) => {
 	document.body.classList.remove("dropping");
 	const files = [...e.dataTransfer.files];
 	const images = files.filter((f) => f.type.startsWith("image/"));
-	if (images.length) addScreenshots(images);
+	if (images.length) addScreenshots(images, state.looks.find((l) => l.id === look)?.name);
 	else openFile(files[0]);
 });
 

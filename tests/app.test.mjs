@@ -345,6 +345,8 @@ describe("server", () => {
 			assert.equal((await send("/api/looks", { name: "Toy Box!", shots: [{ jpeg: "<svg>", pixels: [] }] })).status, 400);
 			const { id, looks } = await (await send("/api/looks", { name: "Toy Box!", shots: [{ jpeg: "/9j/AA==", pixels: [[1, 2, 3]] }] })).json();
 			assert.deepEqual([id, looks], ["toy-box", [{ id: "toy-box", name: "Toy Box!", pictures: 1, set: 0 }]]);
+			assert.equal((await fetch(`${url}/api/looks/${id}/picture`)).headers.get("content-type"), "image/jpeg");
+			assert.equal((await fetch(`${url}/api/looks/..%2f..%2fetc/picture`)).status, 404);
 			assert.equal((await send("/api/make", { prompt: "x", look: "../../etc" })).status, 404);
 			const done = (await lines(await send("/api/make", { prompt: "a crank", look: id }))).at(-1);
 			assert.equal(done.type, "done", done.message);

@@ -10,6 +10,16 @@
 		</script>
 	</head>
 	<body data-state="loading">
+		<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+			<symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12" /></symbol>
+			<symbol id="i-folder" viewBox="0 0 20 20"><path d="M2.5 15V5.5a1.5 1.5 0 0 1 1.5-1.5h3.2l2 2.2H16a1.5 1.5 0 0 1 1.5 1.5V15a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 15Z" /></symbol>
+			<symbol id="i-down" viewBox="0 0 20 20"><path d="M10 3v9.5M5.8 8.6 10 12.8l4.2-4.2M3.5 16.5h13" /></symbol>
+			<symbol id="i-image" viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2" /><path d="m3 14 4-4 3.2 3.2 2.3-2.2 4.5 4.3" /><circle cx="13" cy="7.4" r="1" /></symbol>
+			<symbol id="i-game" viewBox="0 0 20 20"><path d="M10 2.5 16.5 6v8L10 17.5 3.5 14V6ZM3.5 6 10 9.6 16.5 6M10 9.6v7.9" /></symbol>
+			<symbol id="i-chevron" viewBox="0 0 20 20"><path d="m6 12 4-4 4 4" /></symbol>
+			<symbol id="i-check" viewBox="0 0 20 20"><path d="m4.5 10.5 3.7 3.7 7.3-8" /></symbol>
+			<symbol id="i-trash" viewBox="0 0 20 20"><path d="M3.5 5.5h13M8 5.5V3.8h4v1.7M5.2 5.5l.7 11h8.2l.7-11M8.5 8.8v4.6M11.5 8.8v4.6" /></symbol>
+		</svg>
 		<canvas id="view" tabindex="0" aria-label="3D view. Drag to turn, scroll or pinch to zoom."></canvas>
 		<canvas id="fade" aria-hidden="true"></canvas>
 
@@ -19,9 +29,9 @@
 				<p id="facts"></p>
 			</div>
 			<div id="actions">
-				<button type="button" id="new" class="quiet" hidden>New</button>
-				<button type="button" id="open" class="quiet">Open file</button>
-				<button type="button" id="download" class="strong" hidden>Download .rbxm</button>
+				<button type="button" id="new" class="quiet" hidden><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>New</button>
+				<button type="button" id="open" class="quiet"><svg class="icon" aria-hidden="true"><use href="#i-folder" /></svg>Open file</button>
+				<button type="button" id="download" class="strong" hidden><svg class="icon" aria-hidden="true"><use href="#i-down" /></svg>Download</button>
 				<input type="file" id="file" accept=".rbxl,.rbxm,.rbxlx,.rbxmx" hidden />
 			</div>
 		</header>
@@ -33,23 +43,19 @@
 		<div id="gallery" role="group" aria-label="Examples" hidden></div>
 
 		<main>
-			<p id="status" role="status"></p>
-			<p id="note" hidden></p>
+			<p id="status" role="status"><span id="said"></span><span id="clock" aria-hidden="true"></span></p>
 			<div id="chips"></div>
 			<form id="form">
 				<label for="prompt" id="ask">Describe a model</label>
-				<div id="line">
-					<textarea id="prompt" rows="1" maxlength="2000" placeholder="a cozy wooden bus stop with a lamp"></textarea>
+				<textarea id="prompt" rows="1" maxlength="2000" placeholder="a cozy wooden bus stop with a lamp"></textarea>
+				<p id="note" hidden></p>
+				<div id="bar">
+					<button type="button" id="game" aria-haspopup="dialog" aria-expanded="false" aria-controls="games"></button>
 					<button type="submit" id="go" class="strong">Build</button>
 					<button type="button" id="stop" class="quiet" hidden>Stop</button>
 				</div>
-				<div id="match">
-					<label for="look">Match a game</label>
-					<select id="look"></select>
-					<button type="button" id="forget" class="plain" hidden>Forget</button>
-					<button type="button" id="shots" class="plain">Add screenshots</button>
-					<input type="file" id="images" accept="image/*" multiple hidden />
-				</div>
+				<div id="games" role="dialog" aria-label="Match a game" hidden></div>
+				<input type="file" id="images" accept="image/*" multiple hidden />
 			</form>
 		</main>
 		<script type="module" src="/web/studio.js"></script>

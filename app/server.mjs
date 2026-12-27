@@ -214,6 +214,13 @@ export function createServer({ client, examplePause = 90, rounds = 2, pictures =
 				examples: listExamples().map((e) => ({ slug: e.slug, title: e.title, prompt: e.prompt, refinements: (e.refinements || []).map((r) => r.prompt) })),
 			});
 		if (at === "POST /api/looks") return send(res, addLook(await json(req, MAX_LOOK)));
+		const pictured = req.method === "GET" && url.pathname.match(/^\/api\/looks\/([^/]+)\/picture$/);
+		if (pictured) {
+			const found = store.look(decodeURIComponent(pictured[1]));
+			if (!found) throw new HttpError(404, "Not found");
+			res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "no-cache" });
+			return res.end(Buffer.from(found.pictures[0], "base64"));
+		}
 		if (req.method === "DELETE" && url.pathname.startsWith("/api/looks/")) {
 			store.removeLook(decodeURIComponent(url.pathname.slice(11)));
 			return send(res, { looks: store.looks() });
