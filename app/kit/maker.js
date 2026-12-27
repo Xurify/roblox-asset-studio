@@ -27,8 +27,8 @@ export const COLORS = {
 	grey: rgb("#8d857a"),
 	stone: rgb("#8f8b84"),
 	iron: rgb("#34373a"),
-	moss: rgb("#6b7f3a"),
-	leaf: rgb("#5f8a3c"),
+	moss: rgb("#749141"),
+	leaf: rgb("#6c9646"),
 	soil: rgb("#5d4433"),
 	plaster: rgb("#e6d9c2"),
 	glass: rgb("#a9c4c9"),
@@ -138,16 +138,41 @@ export function aged(m, color, age) {
 	return m.vary(mix(color, COLORS.grey, age * 0.55), 0.05 + age * 0.08);
 }
 
-// Low cushions of moss pressed into a surface; `spots` are [x, y, z] on the surface, normal up.
+// Low organic cushions of moss pressed into a surface; `spots` are [x, y, z] on the surface, normal up.
+// Uses overlapping round discs and low sunken domes so patches hug the host and never read as square tiles or melons.
+export function mossCluster(m, at, size = 0.8, rot = [0, 0, 0], { deep = false, tufts = 3 } = {}) {
+	const base = m.vary(COLORS.moss, 0.1);
+	const spread = size * 0.44;
+	m.within(at, rot, () => {
+		const angle = m.range(0, Math.PI * 2);
+		for (let i = 0; i < tufts; i++) {
+			const first = i === 0;
+			const d = size * (first ? m.range(0.68, 0.96) : m.range(0.36, 0.62));
+			const step = first ? 0 : spread * m.range(0.45, 1.02);
+			const dir = angle + i * 2.25 + m.range(-0.45, 0.45);
+			const x = Math.cos(dir) * step;
+			const z = Math.sin(dir) * step;
+			const tone = m.vary(shade(base, first ? 0.96 : m.range(0.86, 1.14)), 0.08);
+			if (deep) {
+				// Sunken spheres expose the soft upper dome cap, hugging rocks and thick thatch cleanly.
+				const ball = Math.max(0.26, d * m.range(0.95, 1.15));
+				m.ball("Moss", ball, [x, -ball * m.range(0.27, 0.33) + i * 0.005, z], tone, "Grass", { castShadow: false });
+			} else {
+				const h = Math.min(0.11, Math.max(0.06, d * 0.14));
+				m.cylinder("Moss", Math.max(0.18, d), h, [x, h * 0.32 + i * 0.007, z], tone, "Grass", "y", { castShadow: false });
+				if (first && d > 0.38) {
+					const tuft = Math.min(0.26, d * 0.36);
+					m.ball("Moss", tuft, [x + m.range(-0.1, 0.1) * d, tuft * 0.12, z + m.range(-0.1, 0.1) * d], m.vary(shade(base, 1.1), 0.07), "Grass", { castShadow: false });
+				}
+			}
+		}
+	});
+}
+
 export function mossOn(m, spots, size = 0.8, rot) {
 	for (const at of spots) {
-		const s = size * m.range(0.6, 1.3);
-		const tilt = rot || [0, 0, 0];
-		m.within(at, tilt, () => {
-			m.block("Moss", [s, 0.14, s * m.range(0.6, 0.9)], [0, 0.03, 0], m.vary(COLORS.moss, 0.12), "LeafyGrass", [0, m.range(0, 90), 0]);
-			if (m.chance(0.6))
-				m.block("Moss", [s * 0.5, 0.14, s * 0.45], [s * 0.4, 0.06, s * 0.2], m.vary(COLORS.moss, 0.15), "LeafyGrass", [0, m.range(0, 90), 0]);
-		});
+		const s = size * m.range(0.65, 1.2);
+		mossCluster(m, at, s, rot || [0, 0, 0], { deep: false, tufts: m.chance(0.55) ? 3 : 2 });
 	}
 }
 
