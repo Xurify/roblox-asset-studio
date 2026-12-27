@@ -83,11 +83,11 @@ export function buildModel(doc) {
 const tidy = (n) => Math.round(n * 10) / 10;
 
 // What a person would point at on the finished model, in words the AI can act on.
-export function faults(doc, model = buildModel(doc)) {
+export function faults(doc, model = buildModel(doc), ground = undefined) {
 	const out = [];
 	const owner = new Map();
 	for (const c of model.children) for (const p of partsOf(c)) owner.set(p, c.name);
-	const base = boundsOf(partsOf(model)).min[1];
+	const base = ground ?? boundsOf(partsOf(model)).min[1];
 	const loose = new Map();
 	for (const group of floating(model, base)) for (const p of group) loose.set(owner.get(p), [...(loose.get(owner.get(p)) || []), p]);
 	for (const [id, parts] of loose) {
@@ -271,5 +271,7 @@ export function readDoc(raw) {
 		const r = applyTool(doc, p?.tool, { ...(p?.settings || {}), id: p?.id, at: p?.at, turn: p?.turn });
 		if (!r.ok) throw new Error(`This model can't be read: ${r.text}`);
 	}
+	// Names of things that stay, when the model stands in an area of a place (area.js).
+	if (Array.isArray(raw?.keep)) doc.keep = raw.keep.filter((n) => typeof n === "string").slice(0, 500);
 	return doc;
 }

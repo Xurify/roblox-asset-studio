@@ -466,6 +466,21 @@ function makeSky(sunDir, atm, night) {
 	return mesh;
 }
 
+const MARK = new THREE.Color(0x2fd08a);
+const markCache = new Map();
+function marked(mat) {
+	if (!markCache.has(mat)) {
+		const m = mat.clone();
+		m.color.lerp(MARK, 0.45);
+		if (m.emissive) {
+			m.emissive.copy(MARK);
+			m.emissiveIntensity = 0.28;
+		}
+		markCache.set(mat, m);
+	}
+	return markCache.get(mat);
+}
+
 export class Viewer {
 	constructor(canvas, width, height) {
 		this.width = width;
@@ -505,7 +520,7 @@ export class Viewer {
 		this.scene.environment?.dispose();
 		this.composer?.passes.forEach((p) => p.dispose?.());
 		this.composer?.dispose();
-		this.composer = this.skybox = this.fogDensity = undefined;
+		this.composer = this.skybox = this.fogDensity = this.layer = undefined;
 		this.scene = new THREE.Scene();
 	}
 
@@ -521,47 +536,7 @@ export class Viewer {
 		const L = data.lighting || {};
 		const parts = new THREE.Group();
 		scene.add(parts);
-		const geoCache = new Map();
-		let drawn = 0;
-		for (const part of data.parts) {
-			const def = MATERIALS[part.m] || MATERIALS.Plastic;
-			if (def.hidden) continue;
-			const tile = def.tile || 8;
-			const [sx, sy, sz] = part.s;
-			let geo;
-			let vertexColors = false;
-			let map = null;
-			if (part.k === "mesh" && data.meshes[part.mesh]) {
-				const mesh = unpackMesh(data.meshes[part.mesh], bin);
-				if (part.tex != null && mesh.uv) map = this.textures[part.tex];
-				const grain = map ? 0 : tile;
-				const key = `m${part.mesh}|${sx}|${sy}|${sz}|${grain}`;
-				geo = geoCache.get(key);
-				if (!geo) geoCache.set(key, (geo = meshGeometry(mesh, part.s, grain)));
-				vertexColors = !!mesh.c;
-			} else {
-				const key = `${part.k}|${sx}|${sy}|${sz}|${tile}`;
-				geo = geoCache.get(key);
-				if (!geo) {
-					if (part.k === "ball") geo = sphereGeometry(Math.min(sx, sy, sz), tile);
-					else if (part.k === "cylinder") geo = cylinderGeometry(sx, Math.min(sy, sz), tile, true);
-					else if (part.k === "wedge") geo = wedgeGeometry(sx, sy, sz, tile);
-					else if (part.k === "cornerwedge") geo = cornerWedgeGeometry(sx, sy, sz, tile);
-					else geo = boxGeometry(sx, sy, sz, tile);
-					geoCache.set(key, geo);
-				}
-			}
-			const mesh = new THREE.Mesh(geo, materialFor(part, { vertexColors, map }));
-			if (part.decals) for (const plane of decalMeshes(part, this.textures)) mesh.add(plane);
-			mesh.matrixAutoUpdate = false;
-			mesh.matrix.copy(matrixOf(part.cf));
-			mesh.matrixWorldNeedsUpdate = true;
-			mesh.castShadow = part.sh !== false && !def.neon && (part.t || 0) < 0.5;
-			mesh.receiveShadow = !def.neon;
-			mesh.userData.part = part;
-			parts.add(mesh);
-			drawn++;
-		}
+		const drawn = this.addParts(data.parts, parts, bin);
 		this.parts = parts;
 
 		// Terrain fills
@@ -597,48 +572,7 @@ export class Viewer {
 			parts.add(mesh);
 		}
 
-		// Text on SurfaceGuis, drawn onto the face it sits on
-		for (const t of data.texts || []) {
-			const part = data.parts[t.part];
-			if (!part) continue;
-			const n = FACE_NORMAL[t.face] || FACE_NORMAL.Front;
-			const [sx, sy, sz] = part.s;
-			let w, h;
-			if (n[0]) [w, h] = [sz, sy];
-			else if (n[1]) [w, h] = [sx, sz];
-			else [w, h] = [sx, sy];
-			const canvas = document.createElement("canvas");
-			const px = 64;
-			canvas.width = Math.max(64, Math.min(2048, Math.round(w * px)));
-			canvas.height = Math.max(32, Math.min(2048, Math.round(h * px)));
-			const ctx = canvas.getContext("2d");
-			const c = t.c.map((x) => Math.round(x * 255));
-			ctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${1 - (t.t || 0)})`;
-			let size = canvas.height * 0.6;
-			ctx.font = `bold ${size}px sans-serif`;
-			while (ctx.measureText(t.text).width > canvas.width * 0.92 && size > 8) {
-				size *= 0.9;
-				ctx.font = `bold ${size}px sans-serif`;
-			}
-			ctx.textAlign = "center";
-			ctx.textBaseline = "middle";
-			ctx.fillText(t.text, canvas.width / 2, canvas.height / 2);
-			const tex = new THREE.CanvasTexture(canvas);
-			tex.colorSpace = THREE.SRGBColorSpace;
-			const plane = new THREE.Mesh(
-				new THREE.PlaneGeometry(w, h),
-				new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })
-			);
-			const normal = new THREE.Vector3(...n);
-			const half = new THREE.Vector3(sx / 2, sy / 2, sz / 2);
-			plane.position.copy(normal.clone().multiply(half).addScaledVector(normal, 0.02));
-			plane.lookAt(plane.position.clone().add(normal));
-			const holder = new THREE.Group();
-			holder.matrixAutoUpdate = false;
-			holder.matrix.copy(matrixOf(part.cf));
-			holder.add(plane);
-			parts.add(holder);
-		}
+		this.addTexts(data.texts || [], data.parts, parts);
 
 		// Sky and sun
 		const clock = L.clock ?? 14;
@@ -709,30 +643,7 @@ export class Viewer {
 
 		// Lights inside parts
 		this.lights = [];
-		for (const l of data.lights || []) {
-			const color = srgb(l.c);
-			const m = matrixOf(l.cf);
-			const pos = new THREE.Vector3().setFromMatrixPosition(m);
-			const intensity = l.b * 12;
-			let light;
-			if (l.k === "point") {
-				light = new THREE.PointLight(color, intensity, l.r * 1.1, 1.2);
-				light.position.copy(pos);
-			} else {
-				const n = new THREE.Vector3(...(FACE_NORMAL[l.f] || FACE_NORMAL.Front)).applyMatrix4(
-					new THREE.Matrix4().extractRotation(m)
-				);
-				const angle = l.k === "spot" ? (l.a * Math.PI) / 180 / 2 : Math.min(Math.PI / 2.2, (l.a * Math.PI) / 180 / 2);
-				light = new THREE.SpotLight(color, intensity * 1.5, l.r * 1.1, Math.max(0.05, angle), 0.5, 1.2);
-				light.position.copy(pos);
-				light.target.position.copy(pos.clone().add(n));
-				scene.add(light.target);
-			}
-			light.userData.wantsShadow = !!l.s;
-			light.visible = false;
-			scene.add(light);
-			this.lights.push(light);
-		}
+		for (const l of data.lights || []) this.lights.push(this.addLight(l, scene));
 
 		// Post: bloom for neon and BloomEffect, then colour correction.
 		const ratio = this.renderer.getPixelRatio();
@@ -766,6 +677,174 @@ export class Viewer {
 	}
 
 	// Where the interesting stuff is: ignores baseplates and far-out parts.
+	// One mesh for each part, in `group`. Returns how many were drawn.
+	addParts(list, group, bin) {
+		const geoCache = new Map();
+		let drawn = 0;
+		const { data } = this;
+		for (const [index, part] of list.entries()) {
+			const def = MATERIALS[part.m] || MATERIALS.Plastic;
+			if (def.hidden) continue;
+			const tile = def.tile || 8;
+			const [sx, sy, sz] = part.s;
+			let geo;
+			let vertexColors = false;
+			let map = null;
+			if (part.k === "mesh" && data.meshes[part.mesh]) {
+				const mesh = unpackMesh(data.meshes[part.mesh], bin);
+				if (part.tex != null && mesh.uv) map = this.textures[part.tex];
+				const grain = map ? 0 : tile;
+				const key = `m${part.mesh}|${sx}|${sy}|${sz}|${grain}`;
+				geo = geoCache.get(key);
+				if (!geo) geoCache.set(key, (geo = meshGeometry(mesh, part.s, grain)));
+				vertexColors = !!mesh.c;
+			} else {
+				const key = `${part.k}|${sx}|${sy}|${sz}|${tile}`;
+				geo = geoCache.get(key);
+				if (!geo) {
+					if (part.k === "ball") geo = sphereGeometry(Math.min(sx, sy, sz), tile);
+					else if (part.k === "cylinder") geo = cylinderGeometry(sx, Math.min(sy, sz), tile, true);
+					else if (part.k === "wedge") geo = wedgeGeometry(sx, sy, sz, tile);
+					else if (part.k === "cornerwedge") geo = cornerWedgeGeometry(sx, sy, sz, tile);
+					else geo = boxGeometry(sx, sy, sz, tile);
+					geoCache.set(key, geo);
+				}
+			}
+			const mesh = new THREE.Mesh(geo, materialFor(part, { vertexColors, map }));
+			if (part.decals) for (const plane of decalMeshes(part, this.textures)) mesh.add(plane);
+			mesh.matrixAutoUpdate = false;
+			mesh.matrix.copy(matrixOf(part.cf));
+			mesh.matrixWorldNeedsUpdate = true;
+			mesh.castShadow = part.sh !== false && !def.neon && (part.t || 0) < 0.5;
+			mesh.receiveShadow = !def.neon;
+			mesh.userData.part = part;
+			mesh.userData.index = index;
+			group.add(mesh);
+			drawn++;
+		}
+		return drawn;
+	}
+
+	// Text on SurfaceGuis, drawn onto the face it sits on
+	addTexts(texts, list, group) {
+		for (const t of texts) {
+			const part = list[t.part];
+			if (!part) continue;
+			const n = FACE_NORMAL[t.face] || FACE_NORMAL.Front;
+			const [sx, sy, sz] = part.s;
+			let w, h;
+			if (n[0]) [w, h] = [sz, sy];
+			else if (n[1]) [w, h] = [sx, sz];
+			else [w, h] = [sx, sy];
+			const canvas = document.createElement("canvas");
+			const px = 64;
+			canvas.width = Math.max(64, Math.min(2048, Math.round(w * px)));
+			canvas.height = Math.max(32, Math.min(2048, Math.round(h * px)));
+			const ctx = canvas.getContext("2d");
+			const c = t.c.map((x) => Math.round(x * 255));
+			ctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${1 - (t.t || 0)})`;
+			let size = canvas.height * 0.6;
+			ctx.font = `bold ${size}px sans-serif`;
+			while (ctx.measureText(t.text).width > canvas.width * 0.92 && size > 8) {
+				size *= 0.9;
+				ctx.font = `bold ${size}px sans-serif`;
+			}
+			ctx.textAlign = "center";
+			ctx.textBaseline = "middle";
+			ctx.fillText(t.text, canvas.width / 2, canvas.height / 2);
+			const tex = new THREE.CanvasTexture(canvas);
+			tex.colorSpace = THREE.SRGBColorSpace;
+			const plane = new THREE.Mesh(
+				new THREE.PlaneGeometry(w, h),
+				new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false })
+			);
+			const normal = new THREE.Vector3(...n);
+			const half = new THREE.Vector3(sx / 2, sy / 2, sz / 2);
+			plane.position.copy(normal.clone().multiply(half).addScaledVector(normal, 0.02));
+			plane.lookAt(plane.position.clone().add(normal));
+			const holder = new THREE.Group();
+			holder.matrixAutoUpdate = false;
+			holder.matrix.copy(matrixOf(part.cf));
+			holder.add(plane);
+			holder.userData.index = t.part;
+			group.add(holder);
+		}
+	}
+
+	addLight(l, scene) {
+		const color = srgb(l.c);
+		const m = matrixOf(l.cf);
+		const pos = new THREE.Vector3().setFromMatrixPosition(m);
+		const intensity = l.b * 12;
+		let light;
+		if (l.k === "point") {
+			light = new THREE.PointLight(color, intensity, l.r * 1.1, 1.2);
+			light.position.copy(pos);
+		} else {
+			const n = new THREE.Vector3(...(FACE_NORMAL[l.f] || FACE_NORMAL.Front)).applyMatrix4(
+				new THREE.Matrix4().extractRotation(m)
+			);
+			const angle = l.k === "spot" ? (l.a * Math.PI) / 180 / 2 : Math.min(Math.PI / 2.2, (l.a * Math.PI) / 180 / 2);
+			light = new THREE.SpotLight(color, intensity * 1.5, l.r * 1.1, Math.max(0.05, angle), 0.5, 1.2);
+			light.position.copy(pos);
+			light.target.position.copy(pos.clone().add(n));
+			light.userData.target = light.target;
+			scene.add(light.target);
+		}
+		light.userData.wantsShadow = !!l.s;
+		light.visible = false;
+		scene.add(light);
+		return light;
+	}
+
+	// ---- one area of a place, redesigned: old parts are hidden and the new ones laid in, without loading it all again.
+
+	// layer: { parts, lights, texts, hide: [index], dark: [index of a light] }, or null for the place as it was.
+	swap(layer) {
+		if (this.layer) {
+			this.scene.remove(this.layer.group);
+			this.layer.group.traverse((o) => {
+				o.geometry?.dispose();
+				if (!o.isLight && o.material && !materialCache.has(o.material.userData.key)) (o.material.map?.dispose(), o.material.dispose());
+				if (o.isLight) o.dispose?.();
+			});
+			this.lights = this.lights.filter((l) => !this.layer.lights.includes(l));
+			for (const o of this.layer.hidden) o.visible = true;
+			for (const l of this.layer.dark) l.userData.out = false;
+			this.layer = null;
+		}
+		if (!layer) return;
+		const hide = new Set(layer.hide);
+		const hidden = this.parts.children.filter((o) => hide.has(o.userData.index));
+		for (const o of hidden) o.visible = false;
+		const dark = layer.dark.map((i) => this.lights[i]).filter(Boolean);
+		for (const l of dark) l.userData.out = true;
+		const group = new THREE.Group();
+		this.addParts(layer.parts, group, null);
+		this.addTexts(layer.texts, layer.parts, group);
+		const lights = layer.lights.map((l) => this.addLight(l, group));
+		this.scene.add(group);
+		this.lights = [...this.lights, ...lights];
+		this.layer = { group, lights, hidden, dark };
+	}
+
+	// Lights up parts of the place, by index. An empty list puts everything back.
+	mark(indices) {
+		const want = new Set(indices);
+		for (const o of this.parts.children) {
+			if (!o.isMesh || o.userData.index === undefined) continue;
+			const on = want.has(o.userData.index);
+			if (on === Boolean(o.userData.plain)) continue;
+			if (on) {
+				o.userData.plain = o.material;
+				o.material = marked(o.material);
+			} else {
+				o.material = o.userData.plain;
+				o.userData.plain = null;
+			}
+		}
+	}
+
 	computeBounds() {
 		const xs = [],
 			ys = [],
@@ -867,7 +946,26 @@ export class Viewer {
 		return out;
 	}
 
+	// Where to stand for a view that only names ways to look from: { look, fov, far, ways: [direction] }.
+	stand(view) {
+		const look = new THREE.Vector3(...view.look);
+		this.scene.updateMatrixWorld();
+		const solid = this.parts.children.filter((o) => o.isMesh && o.visible && !o.userData.part?.own);
+		let best;
+		for (const way of view.ways) {
+			const d = new THREE.Vector3(...way);
+			const hit = new THREE.Raycaster(look, d, 0, view.far).intersectObjects(solid, false)[0];
+			const free = hit ? Math.max(2, hit.distance - 0.7) : view.far;
+			if (!best || free > best.free * 1.15) best = { free, d };
+			if (!hit) break;
+		}
+		// Close up, as in a room, the picture is wider instead.
+		const fov = Math.min(88, (Math.atan((Math.tan((view.fov * Math.PI) / 360) * view.far) / best.free) * 360) / Math.PI);
+		return { ...view, fov, pos: look.addScaledVector(best.d, best.free).toArray() };
+	}
+
 	shot(view) {
+		if (view.ways) view = this.stand(view);
 		let cam = this.camera;
 		let focus, reach;
 		if (view.top) {
@@ -916,7 +1014,9 @@ export class Viewer {
 		Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 5000 });
 		sun.shadow.camera.updateProjectionMatrix();
 		// The nearest few part lights get to shine (and up to four cast shadows).
+		for (const l of this.lights) l.visible = false;
 		const sorted = this.lights
+			.filter((l) => !l.userData.out)
 			.map((l) => [l, l.position.distanceToSquared(focus)])
 			.sort((a, b) => a[1] - b[1]);
 		let shadows = 0;

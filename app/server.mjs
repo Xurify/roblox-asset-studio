@@ -6,6 +6,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { BuildError, runBuild } from "./ai.js";
+import { AreaError, compose, goneOf, layerOf, moved, noteFor, openArea } from "./area.js";
 import { DEFAULT_MODEL, hasKey, liveClient } from "./live.js";
 import { measure, palette } from "./look.js";
 import { listExamples, recordedClient } from "./recorded.js";
@@ -19,6 +20,7 @@ const MAX_FILE = 200 << 20;
 const MAX_JSON = 4 << 20;
 const MAX_LOOK = 16 << 20;
 const KEPT = 200;
+const PLACES = 4; // opened games are big, so only the last used are held
 
 class HttpError extends Error {
 	constructor(status, message) {
@@ -63,6 +65,18 @@ export const writeRbxm = (model) =>
 		return fs.readFileSync(file);
 	});
 
+// A copy of a place, with numbered things taken out and models put in.
+export const swapPlace = (source, kind, swap) =>
+	inTemp(async (dir) => {
+		const [input, job, output] = [path.join(dir, "place" + kind), path.join(dir, "swap.json"), path.join(dir, "out" + kind)];
+		fs.writeFileSync(input, source);
+		fs.writeFileSync(job, JSON.stringify(swap));
+		await runLune(["run", "lune/swap", input, job, output], 120000);
+		return fs.readFileSync(output);
+	});
+
+const fileName = (name, or) => name.replace(/[^\w -]+/g, "").trim() || or;
+
 async function body(req, limit) {
 	const chunks = [];
 	let size = 0;
@@ -83,7 +97,7 @@ async function json(req, limit = MAX_JSON) {
 }
 
 export function createServer({ client, examplePause = 90, rounds = 2, pictures = takePictures, env = process.env } = {}) {
-	const kept = new Map(); // id -> { doc, look } for models, { bin, measured } for opened files
+	const kept = new Map(); // id -> { doc, look, area } for models, { place, bin, measured } for opened files, { area }
 	const store = openStore(homeOf(env));
 	let latest;
 	const keep = (entry) => {
@@ -93,6 +107,43 @@ export function createServer({ client, examplePause = 90, rounds = 2, pictures =
 		if (entry.doc) latest = id;
 		return id;
 	};
+	// place: { scene, bin, name, kind, source, measured, gone: [number], models: [spec] }. The last few used stay open;
+	// what was made in an older one goes with it, because it can't be drawn or saved any more.
+	const places = [];
+	const keepPlace = (place) => {
+		places.push(place);
+		if (places.length > PLACES) {
+			const old = places.shift();
+			for (const [id, e] of kept) if (e.place === old || e.area?.place === old) kept.delete(id);
+		}
+		return keep({ place, bin: place.bin, measured: place.measured });
+	};
+	const used = (place) => {
+		const at = places.indexOf(place);
+		if (at >= 0) places.push(...places.splice(at, 1));
+		return place;
+	};
+	const placeFacts = (id, { scene, bin, name, kind }) => ({ id, scene, bin: bin ? `/api/bin/${id}` : null, name, isModel: kind.startsWith(".rbxm"), scripts: scene.stats.scripts || 0, parts: scene.stats.parts });
+	const areaOf = (id) => {
+		const area = kept.get(id)?.area;
+		if (!area) throw new HttpError(404, "That area is gone. Open the game and mark it again.");
+		used(area.place);
+		return area;
+	};
+	const swapOf = (area, doc) => {
+		const { place } = area;
+		const { numbers, added, coded } = goneOf(area, doc);
+		const out = new Set(added.map((a) => a.join()));
+		const models = place.models.map((m, k) => ({ ...m, children: strip(m.children, out, k, { n: 0 }) })).filter((m) => m.children.length);
+		return { gone: [...new Set([...place.gone, ...numbers])], models: [...models, ...(doc.pieces.length ? [moved(buildModel(doc), area.frame)] : [])], coded };
+	};
+	// Leaves out the parts an area took from an earlier redesign. Parts are counted in the order toScene lists them.
+	const strip = (nodes, out, k, at) =>
+		nodes.flatMap((n) => {
+			if (n.class !== "Model" && n.class !== "Folder") return !n.size ? [n] : out.has([k, at.n++].join()) ? [] : [n];
+			const children = strip(n.children || [], out, k, at);
+			return children.length ? [{ ...n, children }] : [];
+		});
 
 	const file = (res, full, type) => {
 		if (!fs.existsSync(full)) throw new HttpError(404, "Not found");
@@ -105,13 +156,15 @@ export function createServer({ client, examplePause = 90, rounds = 2, pictures =
 	};
 
 	// One JSON object a line: { type: "status" | "model" | "done" | "error", ... }
-	async function stream(req, res, work, look) {
+	async function stream(req, res, work, look, area) {
+		// In an area the page already shows the place, so it only needs what differs.
+		const drawn = (doc, model) => (area ? { layer: layerOf(area, model, goneOf(area, doc).parts) } : { scene: toScene(model) });
 		const stop = new AbortController();
 		res.on("close", () => stop.abort());
 		res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
 		const emit = (e) => {
 			if (res.destroyed) return;
-			if (e.type === "model") e = { type: "model", scene: toScene(buildModel(e.doc)) };
+			if (e.type === "model") e = { type: "model", ...drawn(e.doc, buildModel(e.doc)) };
 			res.write(JSON.stringify(e) + "\n");
 		};
 		try {
@@ -119,7 +172,8 @@ export function createServer({ client, examplePause = 90, rounds = 2, pictures =
 			const model = buildModel(doc);
 			const wrong = validate(model);
 			if (wrong.length) throw new Error(wrong.slice(0, 3).join("; "));
-			emit({ type: "done", id: keep({ doc, look }), doc, scene: toScene(model), parts: partsOf(model).length, said });
+			const facts = area && { ...noteFor(area, doc), gone: goneOf(area, doc).parts.length };
+			emit({ type: "done", id: keep({ doc, look, area }), doc, ...drawn(doc, model), parts: partsOf(model).length, said, ...(area && { area: facts }) });
 		} catch (e) {
 			if (!stop.signal.aborted) {
 				if (!(e instanceof BuildError)) console.error(e);
@@ -149,8 +203,8 @@ export function createServer({ client, examplePause = 90, rounds = 2, pictures =
 			scene.source = name;
 			const bin = output.replace(/\.json$/, ".bin");
 			const hasBin = scene.bin && fs.existsSync(bin);
-			const id = keep({ bin: hasBin && fs.readFileSync(bin), measured: measure(scene) });
-			return { id, scene, bin: hasBin ? `/api/bin/${id}` : null, name, isModel: kind.startsWith(".rbxm"), scripts: scene.stats.scripts || 0, parts: scene.stats.parts };
+			const place = { scene, bin: hasBin && fs.readFileSync(bin), name, kind, source: bytes, measured: measure(scene), gone: [], models: [] };
+			return placeFacts(keepPlace(place), place);
 		});
 	}
 
@@ -225,6 +279,52 @@ export function createServer({ client, examplePause = 90, rounds = 2, pictures =
 			store.removeLook(decodeURIComponent(url.pathname.slice(11)));
 			return send(res, { looks: store.looks() });
 		}
+		if (at === "POST /api/area") {
+			const input = await json(req);
+			const place = kept.get(input.place)?.place;
+			if (!place) throw new HttpError(404, "That game is no longer open here. Open it again.");
+			return send(res, { id: keep({ area: openArea(used(place), input) }) });
+		}
+		// Holds on to a finished area and hands back the place with it in, ready for the next one.
+		if (at === "POST /api/settle") {
+			const entry = kept.get((await json(req)).id);
+			if (!entry?.doc || !entry.area) throw new HttpError(404, "Redesign an area first.");
+			const { area, doc } = entry;
+			const { place } = area;
+			const swap = swapOf(area, doc);
+			const scene = compose(area, goneOf(area, doc).parts, null);
+			// Everything settled is numbered again, because a part taken out moves the numbers after it.
+			scene.tree = [...Object.values(scene.tree || {})];
+			scene.parts = scene.parts.filter((p) => !p.a);
+			swap.models.forEach((m, k) => {
+				const u = scene.tree.push({ n: m.name, c: "Folder" }) - 1;
+				const own = toScene(m);
+				const from = scene.parts.length;
+				let n = 0;
+				for (const c of m.children) {
+					const parts = partsOf(c);
+					const home = scene.tree.push({ n: c.name, c: "Model", u }) - 1;
+					for (let j = 0; j < parts.length; j++, n++) scene.parts.push({ ...own.parts[n], u: home, a: [k, n] });
+				}
+				scene.lights = [...scene.lights, ...own.lights];
+				scene.texts = [...scene.texts, ...own.texts.map((t) => ({ ...t, part: t.part + from }))];
+			});
+			const goneNumbers = new Set(swap.gone);
+			scene.hidden = area.s.hidden.filter((h) => h.i === undefined || !goneNumbers.has(h.i));
+			scene.stats = { ...scene.stats, parts: scene.parts.length };
+			const next = { ...place, survey: undefined, scene, gone: swap.gone, models: swap.models, coded: [...(place.coded || []), ...swap.coded] };
+			return send(res, placeFacts(keepPlace(next), next));
+		}
+		if (at === "GET /api/place") {
+			const entry = kept.get(url.searchParams.get("id"));
+			if (!entry?.doc || !entry.area) throw new HttpError(404, "Redesign an area first.");
+			const { place } = entry.area;
+			if (!place.kind.startsWith(".rbxl")) throw new HttpError(409, "Only a place can be saved as a place.");
+			const { coded, ...swap } = swapOf(entry.area, entry.doc);
+			const bytes = await swapPlace(place.source, place.kind, swap);
+			res.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${fileName(place.name.replace(/\.[^.]+$/, ""), "Place")} redesigned${place.kind}"` });
+			return res.end(bytes);
+		}
 		if (at === "GET /api/kit") return send(res, sheet());
 		if (at === "POST /api/open") return send(res, await open(req, url));
 		if (req.method === "GET" && url.pathname.startsWith("/api/bin/")) {
@@ -244,20 +344,26 @@ export function createServer({ client, examplePause = 90, rounds = 2, pictures =
 				return stream(req, res, (emit, signal) => runBuild({ instruction: script.prompt, doc, client: recordedClient(script.turns, { pause: examplePause }), takePictures: pictures, emit, rounds, signal }));
 			}
 			const [instruction, live] = [words(input.prompt), needKey()];
-			const look = input.look ? store.look(input.look) : undefined;
+			const area = input.area ? areaOf(input.area) : undefined;
+			let look = input.look ? store.look(input.look) : undefined;
 			if (look === null) throw new HttpError(404, "That game look is gone. Pick another.");
-			return stream(req, res, (emit, signal) => runBuild({ instruction, doc, client: live, takePictures: pictures, emit, rounds, signal, look, library: store.objects(look?.id) }), look?.id);
+			// An area always follows the place it is in, saved as a look or not.
+			if (area && !look) look = { name: "", pictures: [], seen: [], set: [], measured: area.place.measured };
+			return stream(req, res, (emit, signal) => runBuild({ instruction, doc, client: live, takePictures: pictures, emit, rounds, signal, look, library: store.objects(look?.id), area }), look?.id, area);
 		}
 		if (at === "GET /api/model.rbxm") {
 			const entry = kept.get(url.searchParams.get("id") || latest);
 			if (!entry?.doc) throw new HttpError(404, "Build a model first.");
 			const model = buildModel(entry.doc);
-			const bytes = await writeRbxm(model);
-			if (entry.look || entry.doc.designs) {
+			// Saved where it stands in the game, so it lands in the right spot.
+			let whole = entry.area ? moved(model, entry.area.frame) : model;
+			if (entry.area?.place.models.length) whole = { ...whole, name: "Redesign", children: swapOf(entry.area, entry.doc).models };
+			const bytes = await writeRbxm(whole);
+			if (entry.doc.pieces.length && (entry.look || entry.doc.designs)) {
 				const [shot] = await pictures(toScene(model), ["left"], { width: 720, height: 540 });
 				store.accept(entry.look, { name: entry.doc.name, jpeg: shot.jpeg.toString("base64"), designs: entry.doc.designs });
 			}
-			const name = entry.doc.name.replace(/[^\w -]+/g, "").trim() || "Model";
+			const name = fileName(entry.doc.name, "Model");
 			res.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${name}.rbxm"` });
 			return res.end(bytes);
 		}
@@ -266,6 +372,7 @@ export function createServer({ client, examplePause = 90, rounds = 2, pictures =
 
 	return http.createServer((req, res) => {
 		handle(req, res).catch((e) => {
+			if (e instanceof AreaError) e = new HttpError(400, e.message);
 			if (!(e instanceof HttpError)) console.error(e);
 			if (res.headersSent) return res.end();
 			res.writeHead(e.status || 500, { "content-type": "application/json" });

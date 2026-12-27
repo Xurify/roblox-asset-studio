@@ -74,6 +74,12 @@ else
 end
 local loadTime = os.clock() - started
 
+-- Numbered before the scripts run, so a part can be found again in the untouched file.
+local numberOf = {}
+for number, inst in game:GetService("Workspace"):GetDescendants() do
+	numberOf[inst] = number
+end
+
 local run = nil
 if opts.run then
 	run = Engine.run(game, {
@@ -90,6 +96,7 @@ end
 local runTime = os.clock() - started - loadTime
 
 local scene = Scene.build(game, {
+	numberOf = numberOf,
 	meshOf = run and run.meshOf,
 	meshFromContent = function(content)
 		local obj = run and Engine.objectOf(content)

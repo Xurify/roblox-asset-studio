@@ -110,8 +110,37 @@ local SPECIAL = {
 --[[
 	options.meshOf: { [MeshPart]: baked mesh } from a play run
 	options.terrain: terrain fill records from a play run
+	options.numberOf: { [Instance]: its place in Workspace:GetDescendants() of the saved file }, for editing that file
 	options.imageFromContent: Content -> EditableImage record { w, h, buf } painted during a play run
 ]]
+-- What makes a thing more than scenery: taking it away could break the game.
+local LIVE = {
+	"LuaSourceContainer",
+	"ProximityPrompt",
+	"ClickDetector",
+	"DragDetector",
+	"SpawnLocation",
+	"Seat",
+	"VehicleSeat",
+	"Humanoid",
+	"RemoteEvent",
+	"RemoteFunction",
+	"BindableEvent",
+	"BindableFunction",
+	"Constraint",
+}
+local function isLive(inst)
+	for _, class in LIVE do
+		if inst:IsA(class) then
+			return true
+		end
+	end
+	local ok, tags = pcall(function()
+		return inst:GetTags()
+	end)
+	return ok and type(tags) == "table" and #tags > 0
+end
+
 function Scene.build(game, options)
 	options = options or {}
 	local ws = game:GetService("Workspace")
@@ -125,6 +154,8 @@ function Scene.build(game, options)
 		texts = {},
 		spawns = {},
 		images = {},
+		hidden = {},
+		tree = {},
 		stats = { parts = 0, hidden = 0, placeholders = {}, classes = {} },
 	}
 	local meshIndex = {}
@@ -138,6 +169,41 @@ function Scene.build(game, options)
 
 	local function placeholder(why)
 		stats.placeholders[why] = (stats.placeholders[why] or 0) + 1
+	end
+
+	-- The containers parts sit in, so an area can be described by its things and not by its parts.
+	local numberOf = options.numberOf or {}
+	local treeIndex = {}
+	local function containerOf(inst)
+		local parent = inst.Parent
+		if not parent or parent == ws or parent == game then
+			return nil
+		end
+		if treeIndex[parent] == nil then
+			local up = containerOf(parent)
+			table.insert(scene.tree, { n = parent.Name, c = parent.ClassName, u = up, i = numberOf[parent] })
+			treeIndex[parent] = #scene.tree - 1
+			if isLive(parent) then
+				scene.tree[#scene.tree].l = true
+			end
+			for _, child in parent:GetChildren() do
+				if not child:IsA("PVInstance") and isLive(child) then
+					scene.tree[#scene.tree].l = true
+				end
+			end
+		end
+		return treeIndex[parent]
+	end
+	local function livePart(part)
+		if isLive(part) then
+			return true
+		end
+		for _, d in part:GetDescendants() do
+			if isLive(d) then
+				return true
+			end
+		end
+		return nil
 	end
 
 	local imageIndex = {}
@@ -267,6 +333,17 @@ function Scene.build(game, options)
 			if t >= 0.999 or not visibleChain(d) then
 				stats.hidden += 1
 				lightsIn(d)
+				if visibleChain(d) then
+					table.insert(scene.hidden, {
+						n = d.Name,
+						s = v3(d.Size),
+						cf = cf12(d.CFrame),
+						u = containerOf(d),
+						i = numberOf[d],
+						l = livePart(d),
+						solid = get(d, "CanCollide", true),
+					})
+				end
 			else
 				local kind = kindOf(d)
 				local entry = {
@@ -279,6 +356,9 @@ function Scene.build(game, options)
 					r = round(get(d, "Reflectance", 0), 3),
 					sh = get(d, "CastShadow", true),
 					n = d.Name,
+					u = containerOf(d),
+					i = numberOf[d],
+					l = livePart(d),
 				}
 				if kind == "mesh" then
 					local baked = options.meshOf and options.meshOf[d]

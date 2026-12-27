@@ -27,6 +27,7 @@ async function open() {
 			const html = fs.readFileSync(path.join(ROOT, "web", "index.html"), "utf8");
 			return route.fulfill({ body: html.replaceAll("THREE_URL", BASE + "/three").replace("RENDER_URL", BASE + "/web/render.js"), contentType: "text/html" });
 		}
+		if (url.pathname.startsWith("/bin/")) return route.fulfill({ body: current, contentType: "application/octet-stream" });
 		const file = url.pathname.startsWith("/three/") ? path.join(THREE_DIR, url.pathname.slice(7)) : path.join(ROOT, url.pathname.slice(1));
 		if (!fs.existsSync(file)) return route.fulfill({ status: 404, body: "" });
 		route.fulfill({ body: fs.readFileSync(file), contentType: MIME[path.extname(file)] || "application/octet-stream" });
@@ -37,17 +38,21 @@ async function open() {
 }
 
 let queue = Promise.resolve();
+let current = null; // the bin of the scene being drawn
+let served = 0;
 
 // views: names from Viewer.modelViews (front, left, right, back, above) or { name, pos, look, fov, reach }.
 // Returns [{ name, jpeg }]. Calls take turns, because they share one page.
-export function takePictures(scene, views = ["left", "right", "back"], { width = 1000, height = 750 } = {}) {
+// `bin` holds the meshes and painted images of an opened place.
+export function takePictures(scene, views = ["left", "right", "back"], { width = 1000, height = 750, bin = null } = {}) {
 	const job = queue.then(async () => {
 		shared ||= open();
+		current = bin;
 		const { page } = await shared.catch((e) => {
 			shared = undefined;
 			throw e;
 		});
-		const { views: known } = await page.evaluate(([d, w, h]) => window.placeview.load(d, w, h, null).then(() => (window.viewer.setSize(w, h), { views: window.viewer.modelViews() })), [scene, width, height]);
+		const { views: known } = await page.evaluate(([d, w, h, b]) => window.placeview.load(d, w, h, b).then(() => (window.viewer.setSize(w, h), { views: d.backdrop ? window.viewer.modelViews() : [] })), [scene, width, height, bin ? `${BASE}/bin/${++served}` : null]);
 		const out = [];
 		for (const v of views) {
 			const view = typeof v === "string" ? known.find((k) => k.name === v) : v;

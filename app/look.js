@@ -80,7 +80,7 @@ const list = (colors) => colors.map((c) => `${c.hex} ${percent(c.share)}`).join(
 // What the AI reads next to the pictures.
 export function describeLook(look) {
 	const m = look.measured;
-	const out = [`This model is for the game "${look.name}". It must look as if the same artist made it for that game.`];
+	const out = [`This model is for the game ${look.name ? `"${look.name}"` : "in the pictures"}. It must look as if the same artist made it for that game.`];
 	if (m?.paint.length) out.push(`Paint used on its parts, by area: ${list(m.paint)}.`);
 	if (look.seen.length) out.push(`Colors in the pictures, with the game's light on them: ${list(look.seen)}.`);
 	if (m?.materials.length) out.push(`Materials, by area: ${m.materials.map((e) => `${e.name} ${percent(e.share)}`).join(", ")}.`);
