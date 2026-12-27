@@ -18,9 +18,11 @@ step format stylua --check lune tests
 step lint selene lune tests
 step specs lune run tests/run
 step app node --test tests/app.test.mjs
+step area node --test tests/area.test.mjs
 if [ "${1:-}" = "--render" ]; then
 	step render node tests/render-smoke.mjs
 	step page node tests/page-smoke.mjs
+	step area-page node tests/area-page.mjs
 fi
 for i in "${!pids[@]}"; do
 	if wait "${pids[$i]}"; then

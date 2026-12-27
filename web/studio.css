@@ -52,6 +52,14 @@ canvas {
 	outline: 3px solid var(--accent);
 	outline-offset: -3px;
 }
+/* Over a game the page has no quiet backdrop, so each version brings its own. */
+body.place #history button:not([aria-current]) {
+	background: color-mix(in srgb, var(--card) 82%, transparent);
+	color: var(--ink);
+}
+body.marking #view {
+	cursor: crosshair;
+}
 #fade {
 	pointer-events: none;
 	opacity: 0;

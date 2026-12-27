@@ -20,7 +20,8 @@ Roblox Asset Studio is an app that runs on your own computer and opens in your b
 - **Change it by asking.** "Make it autumn." "Older, with moss."
 - **Match your game.** Show it your game, and new models follow its style.
 - **Get real parts.** They are anchored, named and easy to edit in Studio.
-- **Look inside games.** Open a `.rbxl` place and walk around it without Studio.
+- **Redesign part of a game.** Open a `.rbxl` place, mark an area, and say what it should become.
+- **Look inside games.** Walk around a place without Studio.
 
 ## Made from a sentence
 
@@ -60,6 +61,35 @@ Both trucks below came from the same words, **"a food truck that sells ice cream
 If a game is too big to run here, open **Match a game** and add screenshots of it instead.
 
 **It keeps the set consistent.** The last three models you downloaded for a game are shown to Claude the next time you build for it, and objects it designed for them can be used again.
+
+## Redesign an area
+
+**"a little sky market: two stalls and a tea table under strings of lanterns"**, in place of two cottages and a tree:
+
+<table>
+<tr>
+<td width="50%"><img src="docs/pictures/area/market-marked.jpg" alt="The app with a floating island open. Two cottages and a tree are marked in green"></td>
+<td width="50%"><img src="docs/pictures/area/market-built.jpg" alt="The same island with two striped stalls, a tea terrace and strings of lanterns where the cottages were"></td>
+</tr>
+</table>
+
+**"a pirate ship bed with a mast, a sail and a treasure chest"**, in place of a plain bed:
+
+<table>
+<tr>
+<td width="50%"><img src="docs/pictures/area/bed-before.jpg" alt="A child's bedroom with a plain wooden bed"></td>
+<td width="50%"><img src="docs/pictures/area/bed-after.jpg" alt="The same bedroom. The bed is now a pirate ship with a skull on its sail and a treasure chest beside it"></td>
+</tr>
+</table>
+
+1. Open your game. If the world is built by code, press **Run its scripts**.
+2. Press **Redesign an area**. Drag a box over the ground, or click one thing.
+3. Say what it should become. The new design is built in the game itself, in its style, around what stays.
+4. Switch between **As it was** and the new version, and keep changing it in words. **Redesign another area** goes on from there.
+5. **Download place** saves a copy of your game with the area swapped. Your own file is never changed.
+
+- **Things that work stay.** Anything with a script, prompt, seat, spawn or tag is left alone unless you say otherwise.
+- **Worlds built by code** can't be saved that way, because the code would build the old things again. You get the new model, set to land in the right spot, and the names of what to take out of the code.
 
 ## Get started
 
@@ -122,8 +152,8 @@ flowchart LR
 ## Good to know
 
 - **Parts only.** No meshes, scripts, sound, animation or characters.
-- **One model at a time, not whole worlds.** A model can have up to 6,000 parts, enough for a small scene.
-- **Opened files can be viewed, not edited.**
+- **One model or area at a time, not whole worlds.** A model can have up to 6,000 parts. An area can be up to 160 by 160 studs.
+- **Saved terrain isn't drawn,** so mark areas that stand on parts.
 - **Reloading the page clears your versions,** so download what you want to keep.
 - **Up close, leaves are visibly round balls,** and very large rocks look blocky.
 - **Grass is a little darker in the app** than in Studio. Metal and glowing parts also differ a bit.

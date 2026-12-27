@@ -3,6 +3,8 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Viewer } from "./render.js";
 import { TEMPLATE } from "./template.js";
+import { Marker } from "./area.js";
+import { nameThings, thingsOf } from "./things.js";
 
 const $ = (id) => document.getElementById(id);
 const BACKDROP = [1, 0.985, 0.955];
@@ -12,7 +14,7 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 const canvas = $("view");
 const fade = $("fade");
-let viewer, controls;
+let viewer, controls, marker;
 let shown = null; // the scene on screen
 let framed = true; // false once the person has turned the model themselves
 let dirty = false;
@@ -40,8 +42,21 @@ function startView() {
 		viewer.camera.position.setFromSpherical(arm).add(controls.target);
 		dirty = true;
 	});
-	const tick = () => {
+	marker = new Marker(viewer, controls, canvas, { tell: marking, redraw: () => (dirty = true) });
+	canvas.addEventListener("dblclick", (e) => {
+		if (!shown || shown.backdrop || area || job) return;
+		marker.aim(e);
+		const hit = marker.hits()[0];
+		if (!hit) return;
+		// Someone who points at a wall or a cliff means what is on top.
+		const top = new THREE.Box3().setFromObject(hit.object).max.y;
+		flyTo(hit.point.clone().setY(Math.min(top, hit.point.y + 30)));
+	});
+	let last = 0;
+	const tick = (now = 0) => {
 		requestAnimationFrame(tick);
+		walk(Math.min(0.1, (now - last) / 1000));
+		last = now;
 		controls.update();
 		// Only drawn when something moved, so a page left open doesn't keep the fans running.
 		if (!dirty || !shown) return;
@@ -52,6 +67,66 @@ function startView() {
 	};
 	tick();
 }
+
+// Getting about in a place, which is far too big to only turn and zoom.
+const held = new Set();
+let lit = 0;
+
+// The sun's shadows and the nearest lights follow where one looks.
+function relight() {
+	lit = performance.now();
+	viewer.aim(controls.target, Math.min(400, Math.max(60, viewer.camera.position.distanceTo(controls.target))));
+	dirty = true;
+}
+
+function flyTo(point) {
+	const [from, look] = [viewer.camera.position.clone(), controls.target.clone()];
+	const arm = from.clone().sub(look);
+	// The farther it was, the more of what is round it comes along.
+	const s = new THREE.Spherical().setFromVector3(arm);
+	s.radius = Math.min(110, Math.max(16, from.distanceTo(point) * 0.3));
+	s.phi = Math.min(s.phi, 0.95);
+	const to = point.clone().add(new THREE.Vector3().setFromSpherical(s));
+	const began = performance.now();
+	const time = calm.matches ? 1 : 900;
+	framed = false;
+	const at = shown;
+	const step = () => {
+		if (shown !== at || held.size) return;
+		const t = Math.min(1, (performance.now() - began) / time);
+		const k = t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+		viewer.camera.position.lerpVectors(from, to, k);
+		controls.target.lerpVectors(look, point, k);
+		dirty = true;
+		if (t < 1) requestAnimationFrame(step);
+		else relight();
+	};
+	step();
+}
+
+function walk(seconds) {
+	if (!held.size || !shown || shown.backdrop) return;
+	const ahead = controls.target.clone().sub(viewer.camera.position);
+	const speed = Math.max(24, ahead.length() * 0.9) * (held.has("ShiftLeft") ? 3 : 1) * seconds;
+	ahead.setY(0).normalize();
+	const side = new THREE.Vector3(-ahead.z, 0, ahead.x);
+	const go = new THREE.Vector3();
+	for (const [key, dir, way] of [["KeyW", ahead, 1], ["KeyS", ahead, -1], ["KeyD", side, 1], ["KeyA", side, -1], ["KeyE", viewer.camera.up, 1], ["KeyQ", viewer.camera.up, -1]]) if (held.has(key)) go.addScaledVector(dir, way);
+	if (!go.lengthSq()) return;
+	go.setLength(speed);
+	viewer.camera.position.add(go);
+	controls.target.add(go);
+	framed = false;
+	dirty = true;
+	if (performance.now() - lit > 400) relight();
+}
+
+addEventListener("keydown", (e) => {
+	if (!/^(Key[WASDQE]|ShiftLeft)$/.test(e.code) || e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.("input, textarea")) return;
+	held.add(e.code);
+});
+addEventListener("keyup", (e) => held.delete(e.code) && !held.size && shown && relight());
+addEventListener("blur", () => held.clear());
 
 // The part of the window the panels leave free.
 function freeSpace() {
@@ -90,16 +165,31 @@ function frame() {
 
 // Every change of model is a cross-fade: the old picture is laid on top and fades away.
 function show(scene, bin, { reframe = framed } = {}) {
+	paint(() => {
+		const had = shown;
+		shown = scene;
+		viewer.load(scene, bin);
+		if (reframe || !had) frame();
+		else viewer.aim(controls.target, shown.backdrop ? viewer.extent().getSize(new THREE.Vector3()).length() * 0.6 + 4 : 200);
+	});
+}
+
+// The place with an area redesigned, or as it was (null). The camera stays where it is.
+function showLayer(layer) {
+	paint(() => {
+		viewer.swap(layer);
+		viewer.aim(controls.target, Math.min(400, Math.max(60, viewer.camera.position.distanceTo(controls.target))));
+	});
+}
+
+function paint(change) {
 	const had = shown;
 	if (had) {
 		fade.width = canvas.width;
 		fade.height = canvas.height;
 		fade.getContext("2d").drawImage(canvas, 0, 0);
 	}
-	shown = scene;
-	viewer.load(scene, bin);
-	if (reframe || !had) frame();
-	else viewer.aim(controls.target, shown.backdrop ? viewer.extent().getSize(new THREE.Vector3()).length() * 0.6 + 4 : 200);
+	change();
 	dirty = true;
 	fading?.cancel();
 	if (had) fading = fade.animate([{ opacity: 1 }, { opacity: 0 }], { duration: calm.matches ? 120 : 420, easing: "ease-in-out" });
@@ -114,8 +204,10 @@ let versions = []; // { id, doc, scene, parts, label, example, step }
 let current = -1;
 let opened = null; // { file, name } while a Roblox file is on screen
 let job = null;
+// The area of the opened place being redesigned: { on } while marking, then { marked, things, all }, and { id } once asked.
+let area = null;
 
-const model = () => (opened ? null : versions[current]);
+const model = () => (opened && !area ? null : versions[current]?.before ? null : versions[current]);
 const count = (n) => `${n.toLocaleString("en")} ${n === 1 ? "part" : "parts"}`;
 
 const icon = (name, cls = "") => `<svg class="icon ${cls}" aria-hidden="true"><use href="#i-${name}" /></svg>`;
@@ -146,17 +238,21 @@ function refresh() {
 	const busy = Boolean(job);
 	document.body.dataset.state = busy ? "working" : "ready";
 	document.body.classList.toggle("place", Boolean(opened) && !opened.isModel);
+	document.body.classList.toggle("marking", Boolean(area?.on));
 	$("title").textContent = opened?.name || m?.doc.name || "Asset Studio";
 	document.title = opened || m ? `${$("title").textContent} – Asset Studio` : "Asset Studio";
-	$("facts").textContent = opened ? opened.facts : m ? count(m.parts) : "";
+	$("facts").textContent = opened ? (m ? `${m.doc.name}, ${count(m.parts)} new` : opened.facts) : m ? count(m.parts) : "";
 	$("download").hidden = !m || busy;
 	$("new").hidden = busy || (!m && !opened);
 	$("open").disabled = busy;
-	$("ask").textContent = m ? "Change it" : "Describe a model";
-	$("prompt").placeholder = m ? "older, add moss, make the roof green" : "a cozy wooden bus stop with a lamp";
-	$("prompt").disabled = $("go").disabled = !state.ready || busy;
+	$("ask").textContent = m ? "Change it" : area ? "Redesign this area" : "Describe a model";
+	$("prompt").placeholder = m ? (area ? "more lanterns, and leave a path through the middle" : "older, add moss, make the roof green") : area ? "a small night market with lanterns" : "a cozy wooden bus stop with a lamp";
+	const unmarked = area && !area.marked;
+	$("prompt").disabled = $("go").disabled = !state.ready || busy || unmarked;
+	$("form").hidden = Boolean(unmarked) && !busy;
 	$("prompt").hidden = !state.ready;
-	$("go").textContent = m ? "Change" : "Build";
+	$("go").textContent = m ? "Change" : area ? "Redesign" : "Build";
+	$("downloads").textContent = m && area && innerWidth > 760 ? (inFile(m) ? "Download place" : "Download model") : "Download";
 	$("go").hidden = busy;
 	$("stop").hidden = !busy;
 	$("note").hidden = state.ready || busy;
@@ -168,13 +264,30 @@ function refresh() {
 	$("game").dataset.look = look;
 	$("game").disabled = busy;
 	$("game").innerHTML = game ? icon("chevron", "chevron") : icon("game") + icon("chevron", "chevron");
-	$("game").insertBefore(el("span", { textContent: game ? `Matching ${game.name}` : "Match a game" }), $("game").lastChild);
+	$("game").insertBefore(el("span", { textContent: game ? `Matching ${game.name}` : area ? "Matching this place" : "Match a game" }), $("game").lastChild);
 	if (game) $("game").prepend(el("img", { src: pictureOf(game), alt: "" }));
 	if (busy) closeGames();
 
 	const chips = [];
-	if (!busy && opened && !opened.isModel && opened.facts !== count(0)) chips.push(chip(opened.look ? "Add this view too" : "Match this game's look", { match: "" }, matchGame));
-	if (!busy && opened?.scripts) chips.push(chip("Run its scripts", { run: "" }, () => openFile(opened.file, 12)));
+	const place = !busy && opened && !opened.isModel && opened.facts !== count(0);
+	if (place && !area) chips.push(chip("Redesign an area", { area: "" }, startMarking));
+	if (place && area?.on) chips.push(chip("Cancel", { cancel: "" }, leaveArea));
+	if (place && area?.marked && !versions.length) {
+		chips.push(chip("Mark another area", { again: "" }, startMarking));
+		const live = area.things.filter((t) => t.live);
+		if (live.length) {
+			const b = chip(`Replace ${nameThings(live, 2)} too`, { all: "" }, () => ((area.all = !area.all), (area.id = undefined), tellArea(), refresh()));
+			b.setAttribute("aria-pressed", String(area.all));
+			chips.push(b);
+		}
+		chips.push(chip("Cancel", { cancel: "" }, leaveArea));
+	}
+	if (place && area && m) {
+		chips.push(chip("Redesign another area", { next: "" }, settle));
+		if (inFile(m)) chips.push(chip("Download only the model", { model: "" }, () => download("model")));
+	}
+	if (place && !area) chips.push(chip(opened.look ? "Add this view too" : "Match this game's look", { match: "" }, matchGame));
+	if (!busy && !area && opened?.scripts) chips.push(chip("Run its scripts", { run: "" }, () => openFile(opened.file, 12)));
 	if (!busy && m?.example) {
 		const next = m.example.refinements[m.step];
 		if (next) chips.push(chip(next, { change: m.step }, () => build({ example: m.example, step: m.step, label: next })));
@@ -195,7 +308,7 @@ function refresh() {
 		);
 	$("chips").replaceChildren(...chips);
 
-	$("versions").hidden = opened || versions.length < 2;
+	$("versions").hidden = versions.length < 2;
 	$("history").replaceChildren(
 		...versions.map((v, i) => {
 			const li = document.createElement("li");
@@ -209,8 +322,9 @@ function refresh() {
 			b.onclick = () => {
 				if (i === current) return;
 				current = i;
-				say("");
-				show(v.scene, null);
+				say(area ? noteOf(v) : "");
+				if (area) showLayer(v.layer);
+				else show(v.scene, null);
 				refresh();
 				$("history").children[i].firstChild.focus();
 			};
@@ -237,6 +351,7 @@ async function build({ prompt, example, step = 0, label }) {
 	const base = model();
 	const stop = new AbortController();
 	job = stop;
+	const inArea = area;
 	const began = Date.now();
 	const tell = () => {
 		const s = Math.floor((Date.now() - began) / 1000);
@@ -259,10 +374,16 @@ async function build({ prompt, example, step = 0, label }) {
 		drawn = performance.now();
 		const next = waiting;
 		waiting = null;
-		show(next, null, { reframe: !base || framed });
+		if (inArea) showLayer(next);
+		else show(next, null, { reframe: !base || framed });
 	};
 	try {
-		const body = { prompt, example: example?.slug, step, look: look || undefined, ...(base && { doc: base.doc }) };
+		if (inArea) marker.clear();
+		if (inArea && !inArea.id) {
+			inArea.before = thumb();
+			inArea.id = await sendArea();
+		}
+		const body = { prompt, example: example?.slug, step, look: look || undefined, area: inArea?.id, ...(base && { doc: base.doc }) };
 		const res = await fetch(base ? "/api/refine" : "/api/make", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: stop.signal });
 		if (!res.ok) throw new Error(await problem(res));
 		const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -276,7 +397,7 @@ async function build({ prompt, example, step = 0, label }) {
 				const e = JSON.parse(line);
 				if (e.type === "status") say(e.text);
 				else if (e.type === "model") {
-					waiting = e.scene;
+					waiting = inArea ? e.layer : e.scene;
 					timer ||= setTimeout(draw, Math.max(0, 700 - (performance.now() - drawn)));
 				} else if (e.type === "done") result = e;
 				else if (e.type === "error") throw new Error(e.message);
@@ -291,25 +412,50 @@ async function build({ prompt, example, step = 0, label }) {
 	$("clock").textContent = "";
 	job = null;
 	if (result) {
-		if (!base) versions = [];
+		if (!base) versions = inArea ? [{ before: true, label: "As it was", layer: null, thumb: inArea.before }] : [];
 		// Changing an older version starts again from there.
-		versions = versions.slice(0, base ? current + 1 : 0);
-		versions.push({ id: result.id, doc: result.doc, scene: result.scene, parts: result.parts, label, example, step: example ? (base ? step + 1 : 0) : 0 });
+		if (base) versions = versions.slice(0, current + 1);
+		versions.push({ id: result.id, doc: result.doc, scene: result.scene, layer: result.layer, area: result.area, said: result.said, parts: result.parts, label, example, step: example ? (base ? step + 1 : 0) : 0 });
 		current = versions.length - 1;
-		opened = null;
+		if (!inArea) opened = null;
 		$("prompt").value = "";
-		say(result.said || "");
+		say(inArea ? noteOf(versions[current]) : result.said || "");
 		refresh();
-		show(result.scene, null);
+		if (inArea) showLayer(result.layer);
+		else show(result.scene, null);
 		versions[current].thumb = thumb();
 		refresh();
 	} else {
 		opened = wasOpened;
 		say(failed || "Stopped", Boolean(failed));
 		refresh();
-		if (before.shown && before.shown !== shown) show(before.shown, before.bin);
+		if (inArea) {
+			showLayer(versions[current]?.layer || null);
+			if (!versions.length) marker.set(inArea.marked.box, inArea.marked.parts, inArea.marked.ground, false);
+			say(failed || "Stopped", Boolean(failed));
+		} else if (before.shown && before.shown !== shown) show(before.shown, before.bin);
 		else if (!before.shown && shown) clearView();
 	}
+}
+
+// Where the marked area is on screen, with some of what is round it.
+function areaOnScreen() {
+	const [x0, z0, x1, z1] = area.marked.box;
+	const y = area.marked.ground;
+	const [xs, ys] = [[], []];
+	viewer.camera.updateMatrixWorld();
+	for (const x of [x0, x1])
+		for (const z of [z0, z1])
+			for (const up of [0, 10]) {
+				const p = new THREE.Vector3(x, y + up, z).project(viewer.camera);
+				if (p.z > 1) return null;
+				xs.push(((p.x + 1) / 2) * canvas.width);
+				ys.push(((1 - p.y) / 2) * canvas.height);
+			}
+	const [l, r, t, b] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+	const w = Math.min(canvas.width, canvas.height * 1.27, Math.max(r - l, (b - t) * 1.27) * 1.35);
+	const h = w / 1.27;
+	return [Math.min(canvas.width - w, Math.max(0, (l + r - w) / 2)), Math.min(canvas.height - h, Math.max(0, (t + b - h) / 2)), w, h];
 }
 
 // The model as it stands on screen, small, for the list of versions.
@@ -319,10 +465,11 @@ function thumb() {
 	const free = Math.max(60, innerHeight - top - bottom) * k;
 	const w = Math.min(canvas.width, free * 1.27);
 	const h = w / 1.27;
+	const crop = (area?.marked && areaOnScreen()) || [(canvas.width - w) / 2, top * k + (free - h) / 2, w, h];
 	const c = el("canvas", { width: 140, height: 110 });
 	viewer.composer.passes[0].camera = viewer.camera;
 	viewer.composer.render();
-	c.getContext("2d").drawImage(canvas, (canvas.width - w) / 2, top * k + (free - h) / 2, w, h, 0, 0, 140, 110);
+	c.getContext("2d").drawImage(canvas, ...crop, 0, 0, 140, 110);
 	return c.toDataURL("image/jpeg", 0.85);
 }
 
@@ -338,10 +485,130 @@ function clearView() {
 	};
 }
 
+// ---- redesigning an area of an opened place ----------------------------------------------------------------------
+
+function startMarking() {
+	area = { on: true };
+	marker.clear();
+	marker.start(shown);
+	squareUp();
+	closeGames();
+	say(matchMedia("(pointer: coarse)").matches ? "Drag over the area, or tap one thing. Two fingers turn the view." : "Drag over the area, or click one thing. The right button turns the view, and W, A, S and D move it.");
+	refresh();
+	canvas.focus({ preventScroll: true });
+}
+
+// Turns the view to face along the map, and a little from above: a box drawn on screen is then the box on the ground.
+function squareUp() {
+	const arm = new THREE.Spherical().setFromVector3(viewer.camera.position.clone().sub(controls.target));
+	const from = { theta: arm.theta, phi: arm.phi };
+	const quarter = Math.PI / 2;
+	const to = { theta: Math.round(arm.theta / quarter) * quarter, phi: Math.min(arm.phi, 0.85) };
+	// Not through a ceiling: a view from inside a room stays inside it.
+	const up = new THREE.Vector3().setFromSpherical(new THREE.Spherical(1, to.phi, to.theta));
+	if (marker.blocked(controls.target, up, arm.radius) && !marker.blocked(controls.target, viewer.camera.position.clone().sub(controls.target).normalize(), arm.radius)) to.phi = from.phi;
+	if (Math.abs(to.theta - from.theta) + Math.abs(to.phi - from.phi) < 0.02) return;
+	framed = false;
+	const began = performance.now();
+	const time = calm.matches ? 1 : 520;
+	const turn = () => {
+		if (!area?.on || marker.drag) return;
+		const t = Math.min(1, (performance.now() - began) / time);
+		const k = 1 - (1 - t) ** 3;
+		arm.theta = from.theta + (to.theta - from.theta) * k;
+		arm.phi = from.phi + (to.phi - from.phi) * k;
+		viewer.camera.position.setFromSpherical(arm).add(controls.target);
+		dirty = true;
+		if (t < 1) requestAnimationFrame(turn);
+	};
+	turn();
+}
+
+function leaveArea() {
+	marker.stop();
+	marker.clear();
+	area = null;
+	versions = [];
+	current = -1;
+	say("");
+	refresh();
+}
+
+// The marker calls this at every move, and once more with the ground measured when the pointer lets go.
+function marking(marked) {
+	if (!area || job) return;
+	area.things = thingsOf(marker.s, marked.parts);
+	area.box = marked.box;
+	if (!marked.final) return tellArea(marked);
+	if (marked.tooSmall || marked.tooBig) {
+		marker.clear();
+		return say(marked.tooBig ? "That is too big for one go. Keep it within 160 by 160 studs." : "That is too small. Drag over a wider area.", true);
+	}
+	marker.stop();
+	area = { marked, things: area.things, box: marked.box, all: false };
+	tellArea();
+	refresh();
+	if (state.ready) $("prompt").focus();
+}
+
+function tellArea() {
+	const [x0, z0, x1, z1] = area.box;
+	const go = area.things.filter((t) => area.all || !t.live);
+	const stay = area.things.filter((t) => !area.all && t.live);
+	// Only what will go is lit.
+	marker.light(go.flatMap((t) => t.parts));
+	const size = `${Math.round(x1 - x0)} × ${Math.round(z1 - z0)} studs`;
+	const parts = [go.length ? `${nameThings(go)} will be replaced.` : stay.length ? "" : "Nothing stands here yet."];
+	if (stay.length) parts.push(`${nameThings(stay)} ${stay.length > 1 ? "stay" : "stays"}, because scripts use ${stay.length > 1 ? "them" : "it"}.`);
+	say([`${size}.`, ...parts].filter(Boolean).join(" "));
+}
+
+async function sendArea() {
+	const { marked, all } = area;
+	const cam = viewer.camera;
+	const view = { pos: cam.position.toArray(), look: controls.target.toArray(), fov: cam.fov };
+	const res = await fetch("/api/area", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ place: opened.id, parts: marked.parts, box: marked.box, ground: marked.ground, heights: marked.heights, view, all }) });
+	if (!res.ok) throw new Error(await problem(res));
+	return (await res.json()).id;
+}
+
+const inFile = (v) => !v.area.coded.length;
+
+// What the AI said, and what is left to do by hand when a script built what was here.
+function noteOf(v) {
+	if (v.before) return "";
+	return [v.said, inFile(v) ? "" : `A script makes ${v.area.named} when the game runs. Take that out of the script when you put this in.`].filter(Boolean).join(" ");
+}
+
+// Keeps this redesign in the place and goes on to the next one.
+async function settle() {
+	const m = model();
+	job = new AbortController();
+	say("Keeping this one");
+	refresh();
+	try {
+		const res = await fetch("/api/settle", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: m.id }) });
+		if (!res.ok) throw new Error(await problem(res));
+		const r = await res.json();
+		const bin = r.bin ? await (await fetch(r.bin)).arrayBuffer() : null;
+		Object.assign(opened, { id: r.id, bin, facts: count(r.parts), scripts: false });
+		job = null;
+		versions = [];
+		current = -1;
+		show(r.scene, bin, { reframe: false });
+		startMarking();
+	} catch (e) {
+		job = null;
+		say(e instanceof TypeError ? "Can't reach the server. Is it still running?" : e.message, true);
+		refresh();
+	}
+}
+
 // ---- files --------------------------------------------------------------------------------------------------
 
 async function openFile(file, run = 0) {
 	if (!file || job) return;
+	if (area) leaveArea();
 	job = new AbortController();
 	say(run ? "Running its scripts, up to a minute or two" : `Opening ${file.name}`);
 	refresh();
@@ -357,7 +624,8 @@ async function openFile(file, run = 0) {
 		versions = [];
 		current = -1;
 		job = null;
-		if (r.parts) say(opened.scripts ? "This place has scripts that may build more of it." : "");
+		const about = !r.isModel && !matchMedia("(pointer: coarse)").matches ? "Double-click something to fly there, or move with W, A, S and D." : "";
+		if (r.parts) say(opened.scripts ? "This place has scripts that may build more of it." : about);
 		else say(opened.scripts ? "Nothing is saved in this place. Its scripts may build it." : "There is nothing to show in this file.");
 		refresh();
 		show(r.scene, bin, { reframe: true });
@@ -593,18 +861,20 @@ addEventListener("drop", (e) => {
 	else openFile(files[0]);
 });
 
-$("download").onclick = async () => {
+async function download(what) {
 	const m = model();
 	$("download").disabled = true;
 	try {
-		const res = await fetch(`/api/model.rbxm?id=${m.id}`);
+		if (what === "place") say("Saving a copy of the place");
+		const res = await fetch(what === "place" ? `/api/place?id=${m.id}` : `/api/model.rbxm?id=${m.id}`);
 		if (!res.ok) throw new Error(await problem(res));
 		const a = document.createElement("a");
 		a.href = URL.createObjectURL(await res.blob());
 		a.download = res.headers.get("content-disposition")?.match(/filename="(.+)"/)?.[1] || "Model.rbxm";
 		a.click();
 		setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-		say(`Saved ${a.download}. Drag it into Studio.`);
+		const note = area && !inFile(m) ? ` It lands where it stood here. ${noteOf({ ...m, said: "" })}` : "";
+		say(what === "place" ? `Saved ${a.download}. Your own file is unchanged.` : `Saved ${a.download}. Drag it into Studio.${note}`);
 		// A download joins the game's set, so the number beside its name changes.
 		state.looks = (await (await fetch("/api/state")).json()).looks;
 		refresh();
@@ -612,9 +882,16 @@ $("download").onclick = async () => {
 		say(e instanceof TypeError ? "Can't reach the server. Is it still running?" : e.message, true);
 	}
 	$("download").disabled = false;
-};
+}
+$("download").onclick = () => download(area && inFile(model()) ? "place" : "model");
 
+addEventListener("keydown", (e) => {
+	if (!area || job || !$("games").hidden) return;
+	if (e.key === "Escape" && !versions.length) leaveArea();
+	if (e.key === "Enter" && area.on && document.activeElement === canvas) marker.pickMiddle();
+});
 $("new").onclick = () => {
+	if (area) leaveArea();
 	versions = [];
 	current = -1;
 	opened = null;
