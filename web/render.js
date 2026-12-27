@@ -243,9 +243,14 @@ function materialFor(part, opts = {}) {
 	if (materialCache.has(key)) return materialCache.get(key);
 	let mat;
 	if (def.neon) {
-		// Neon is unlit and glows; values above 1 feed the bloom pass.
-		mat = new THREE.MeshBasicMaterial({ color: srgb(part.c, 1), toneMapped: false });
-		mat.color.multiplyScalar(1.6);
+		// Neon is unlit and glows strongly; preserve hue saturation past the shoulder curve and push above bloom threshold.
+		const base = srgb(part.c, 1);
+		const peak = Math.max(base.r, base.g, base.b, 0.001);
+		const scale = 2.6;
+		const r = Math.pow(base.r / peak, 2.2) * scale;
+		const g = Math.pow(base.g / peak, 2.2) * scale;
+		const b = Math.pow(base.b / peak, 2.2) * scale;
+		mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), toneMapped: false });
 	} else {
 		const tex = textures(name);
 		mat = new THREE.MeshStandardMaterial({
@@ -254,7 +259,7 @@ function materialFor(part, opts = {}) {
 			metalness: def.m,
 			map: tex.map,
 			bumpMap: tex.bump,
-			bumpScale: tex.bump ? 0.8 : 0,
+			bumpScale: tex.bump ? (def.bump ?? 0.8) : 0,
 			vertexColors: !!opts.vertexColors,
 		});
 		if (opts.map) {
@@ -264,12 +269,16 @@ function materialFor(part, opts = {}) {
 			mat.color.set(1, 1, 1);
 		}
 		if (part.r) {
-			mat.metalness = Math.max(mat.metalness, part.r * 0.6);
-			mat.roughness = Math.min(mat.roughness, 1 - part.r * 0.8);
-			mat.envMapIntensity = 1 + part.r * 2;
+			mat.metalness = Math.max(mat.metalness, part.r * 0.55);
+			mat.roughness = Math.min(mat.roughness, Math.max(0.05, 0.25 * (1 - part.r)));
+			mat.envMapIntensity = 1 + part.r * 3.5;
+		}
+		if (def.m >= 0.5) {
+			mat.envMapIntensity = 1.35;
 		}
 		if (def.glass) {
 			mat.roughness = 0.04;
+			mat.metalness = 0.04;
 			mat.envMapIntensity = 1.6;
 		}
 		if (def.force) {
@@ -278,7 +287,8 @@ function materialFor(part, opts = {}) {
 			mat.blending = THREE.AdditiveBlending;
 		}
 	}
-	const opacity = def.glass ? Math.min(1 - t, 0.55) : 1 - t;
+	// In Roblox, Glass is opaque at Transparency 0; only explicit transparency lets light through.
+	const opacity = 1 - t;
 	if (opacity < 0.999 || def.force) {
 		mat.transparent = true;
 		mat.opacity = def.force ? 0.4 : opacity;
@@ -292,10 +302,10 @@ function materialFor(part, opts = {}) {
 // ---------------------------------------------------------------------------------------------
 // Scene
 
-// Fitted to Studio screenshots of two games: see docs/LOOK-MATCH.md. three.js divides light by pi, hence the size.
-const SUN_PER_BRIGHTNESS = Math.PI * 0.4;
-const AMBIENT = Math.PI * 0.8;
-const SKY_LIGHT = 0.6;
+// Fitted to Studio swatches (SmoothPlastic White/Green/Pink, floor, shadows) and game captures: see docs/LOOK-MATCH.md.
+const SUN_PER_BRIGHTNESS = Math.PI * 0.46;
+const AMBIENT = Math.PI * 0.36;
+const SKY_LIGHT = 0.85;
 
 function sunDirection(clock, latitude) {
 	// Measured in Studio (the-bus-game's Look.luau): z = sin(latitude - 23.5), and round that axis it goes once a day.
@@ -317,7 +327,7 @@ const finishShader = {
 	},
 	vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
 	fragmentShader: `uniform sampler2D tDiffuse; uniform float exposure, brightness, contrast, saturation; uniform vec3 tint; varying vec2 vUv;
-	vec3 shoulder(vec3 x){ vec3 over = max(x - 0.6, 0.0); return min(x, vec3(0.6)) + 0.4 * (1.0 - exp(-over / 0.4)); }
+	vec3 shoulder(vec3 x){ vec3 over = max(x - 0.38, 0.0); return min(x, vec3(0.38)) + 0.62 * (1.0 - exp(-over / 0.62)); }
 	vec3 display(vec3 x){ return mix(x * 12.92, 1.055 * pow(x, vec3(0.41666)) - 0.055, step(0.0031308, x)); }
 	void main(){ vec4 c = texture2D(tDiffuse, vUv); vec3 col = display(shoulder(max(c.rgb * exposure, 0.0))) + brightness;
 	col = (col - 0.5) * (1.0 + contrast) + 0.5; float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -415,14 +425,14 @@ function decalMeshes(part, textures) {
 	return out;
 }
 
-// Roblox's default sky reads as a soft blue gradient; Atmosphere pulls the horizon toward its colour.
+// Roblox's default sky reads as a crisp cyan-blue dome; Atmosphere pulls the horizon toward its colour.
 function makeSky(sunDir, atm, night) {
-	let zenith = new THREE.Color(0.16, 0.42, 0.88);
-	let horizon = new THREE.Color(0.72, 0.84, 0.95);
+	let zenith = new THREE.Color(0.05, 0.28, 0.86);
+	let horizon = new THREE.Color(0.34, 0.66, 0.94);
 	if (atm) {
 		const c = srgb(atm.color);
-		horizon.lerp(c, 0.3 + atm.haze * 0.15);
-		zenith.lerp(srgb(atm.decay), 0.15 * atm.density);
+		horizon.lerp(c, 0.16 + atm.haze * 0.15);
+		zenith.lerp(srgb(atm.decay), 0.12 * atm.density);
 	}
 	const low = 1 - Math.min(1, Math.max(0, sunDir.y) / 0.3);
 	horizon.lerp(new THREE.Color(1, 0.66, 0.42), low * 0.6);
@@ -437,7 +447,7 @@ function makeSky(sunDir, atm, night) {
 		uniforms: {
 			zenith: { value: zenith },
 			horizon: { value: horizon },
-			ground: { value: horizon.clone().multiplyScalar(0.85) },
+			ground: { value: new THREE.Color(0.24, 0.3, 0.38) },
 			sunDir: { value: sunDir.clone() },
 			sunGlow: { value: night ? 0 : 1 },
 		},
@@ -568,16 +578,15 @@ export class Viewer {
 			else if (t.k === "ycylinder") geo = cylinderGeometry(sy, sx, def.tile || 8, false);
 			else if (t.k === "wedge") geo = wedgeGeometry(sx, sy, sz, def.tile || 8);
 			else geo = boxGeometry(sx, sy, sz, def.tile || 8);
-			// Water: a clear tinted surface with a little sky in it, as Roblox draws terrain water from above.
+			// Deep terrain water keeps its cyan tint instead of bleeding the skybox through from underneath.
 			const mat = def.water
 				? new THREE.MeshStandardMaterial({
 						color: srgb(water.color),
-						roughness: 0.12,
+						roughness: 0.16,
 						metalness: 0,
-						envMapIntensity: 0.25 + (water.reflectance ?? 1) * 0.35,
-						transparent: true,
-						opacity: 1 - water.transparency * 0.55,
-						depthWrite: false,
+						envMapIntensity: 0.15 + (water.reflectance ?? 0.5) * 0.25,
+						transparent: water.transparency > 0.85,
+						opacity: water.transparency > 0.85 ? 1 - water.transparency * 0.5 : 1,
 					})
 				: materialFor(part);
 			const mesh = new THREE.Mesh(geo, mat);
@@ -672,7 +681,9 @@ export class Viewer {
 
 		const outdoor = srgb(L.outdoor || [0.5, 0.5, 0.5]);
 		const ambient = srgb(L.ambient || [0.27, 0.27, 0.27]);
-		const hemi = new THREE.HemisphereLight(outdoor, outdoor.clone().lerp(ambient, 0.5), night ? 1 : AMBIENT);
+		// When using Roblox's default sky (no custom skybox), EnvironmentDiffuseScale adds cool blue sky fill.
+		const skyDiffuse = !faces && !night ? new THREE.Color(0.08, 0.28, 0.56).multiplyScalar(L.diffuse ?? 1) : new THREE.Color(0, 0, 0);
+		const hemi = new THREE.HemisphereLight(outdoor.clone().add(skyDiffuse), ambient, night ? 1 : AMBIENT);
 		scene.add(hemi);
 
 		// Fog: Atmosphere wins over the old FogEnd.
@@ -733,9 +744,9 @@ export class Viewer {
 		const fx = data.effects || {};
 		const bloom = new UnrealBloomPass(
 			new THREE.Vector2(this.width, this.height),
-			fx.bloom ? 0.15 + fx.bloom.intensity * 0.35 : 0.35,
-			fx.bloom ? Math.min(0.8, fx.bloom.size / 50) : 0.4,
-			fx.bloom ? Math.max(1.1, fx.bloom.threshold) : 1.3
+			fx.bloom ? 0.15 + fx.bloom.intensity * 0.35 : 0.4,
+			fx.bloom ? Math.min(0.8, fx.bloom.size / 50) : 0.5,
+			fx.bloom ? Math.max(1.5, fx.bloom.threshold) : 1.6
 		);
 		composer.addPass(bloom);
 		const finish = new ShaderPass(finishShader);
