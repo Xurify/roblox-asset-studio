@@ -37,7 +37,8 @@ let queue = Promise.resolve();
 let current = null; // the bin of the scene being drawn
 let served = 0;
 
-// views: names from Viewer.modelViews (front, left, right, back, above) or { name, pos, look, fov, reach }.
+// views: names from Viewer.modelViews (front, left, right, back, above), or for a place from Viewer.views (game,
+// overview, top, player), or { name, pos, look, fov, reach }. A named view the scene doesn't have is left out.
 // Returns [{ name, jpeg }]. Calls take turns, because they share one page.
 // `bin` holds the meshes and painted images of an opened place.
 export function takePictures(scene, views = ["left", "right", "back"], { width = 1000, height = 750, bin = null } = {}) {
@@ -48,10 +49,11 @@ export function takePictures(scene, views = ["left", "right", "back"], { width =
 			shared = undefined;
 			throw e;
 		});
-		const { views: known } = await page.evaluate(([d, w, h, b]) => window.placeview.load(d, w, h, b).then(() => (window.viewer.setSize(w, h), { views: d.backdrop ? window.viewer.modelViews() : [] })), [scene, width, height, bin ? `${BASE}/bin/${++served}` : null]);
+		const { views: known } = await page.evaluate(([d, w, h, b]) => window.placeview.load(d, w, h, b).then(() => (window.viewer.setSize(w, h), { views: d.backdrop ? window.viewer.modelViews() : window.viewer.views() })), [scene, width, height, bin ? `${BASE}/bin/${++served}` : null]);
 		const out = [];
 		for (const v of views) {
 			const view = typeof v === "string" ? known.find((k) => k.name === v) : v;
+			if (!view) continue;
 			const url = await page.evaluate(([v, w, h]) => window.placeview.picture(v, w, h), [view, width, height]);
 			out.push({ name: view.name, jpeg: Buffer.from(url.split(",")[1], "base64") });
 		}
@@ -59,6 +61,18 @@ export function takePictures(scene, views = ["left", "right", "back"], { width =
 	});
 	queue = job.catch(() => {});
 	return job;
+}
+
+// A small grid of a picture's colors, as [r, g, b].
+export async function colorsOf(jpeg) {
+	const { page } = await (shared ||= open());
+	return page.evaluate(async (data) => {
+		const image = await createImageBitmap(await (await fetch("data:image/jpeg;base64," + data)).blob());
+		const x = new OffscreenCanvas(64, 40).getContext("2d");
+		x.drawImage(image, 0, 0, 64, 40);
+		const d = x.getImageData(0, 0, 64, 40).data;
+		return Array.from({ length: 64 * 40 }, (_, i) => [...d.slice(i * 4, i * 4 + 3)]);
+	}, jpeg.toString("base64"));
 }
 
 export async function closeRenderer() {

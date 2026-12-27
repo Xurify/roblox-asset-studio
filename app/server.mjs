@@ -7,7 +7,7 @@ import { BuildError, runBuild } from "./ai.js";
 import { AreaError, compose, goneOf, layerOf, moved, noteFor, openArea } from "./area.js";
 import { DEFAULT_MODEL, hasKey, liveClient } from "./live.js";
 import { measure, palette } from "./look.js";
-import { NoLune, fileName, inTemp, runLune, swapPlace, writeRbxm } from "./lune.js";
+import { NoLune, fileName, readPlace, swapPlace, writeRbxm } from "./lune.js";
 import { listExamples, recordedClient } from "./recorded.js";
 import { MIME, ROOT, THREE_DIR, takePictures } from "./render.js";
 import { buildModel, readDoc } from "./recipe.js";
@@ -140,23 +140,18 @@ export function createServer({ client, examplePause = 90, rounds = 2, pictures =
 		if (!kind) throw new HttpError(415, "Choose a .rbxl or .rbxm file.");
 		const seconds = Math.min(30, Number(url.searchParams.get("run")) || 0);
 		const bytes = await body(req, MAX_FILE);
-		return inTemp(async (dir) => {
-			const [input, output] = [path.join(dir, "file" + kind), path.join(dir, "scene.json")];
-			fs.writeFileSync(input, bytes);
-			try {
-				await runLune(["run", "lune/export", input, output, ...(seconds ? ["--run", String(seconds)] : [])], seconds ? 180000 : 90000);
-			} catch (e) {
-				if (!e.lune) throw e;
-				console.error(e.message);
-				throw new HttpError(422, `${name} couldn't be read. It may be damaged, or not a Roblox file.`);
-			}
-			const scene = JSON.parse(fs.readFileSync(output, "utf8"));
-			scene.source = name;
-			const bin = output.replace(/\.json$/, ".bin");
-			const hasBin = scene.bin && fs.existsSync(bin);
-			const place = { scene, bin: hasBin && fs.readFileSync(bin), name, kind, source: bytes, measured: measure(scene), gone: [], models: [] };
-			return placeFacts(keepPlace(place), place);
-		});
+		let read;
+		try {
+			read = await readPlace(bytes, kind, seconds);
+		} catch (e) {
+			if (!e.lune) throw e;
+			console.error(e.message);
+			throw new HttpError(422, `${name} couldn't be read. It may be damaged, or not a Roblox file.`);
+		}
+		const { scene, bin } = read;
+		scene.source = name;
+		const place = { scene, bin, name, kind, source: bytes, measured: measure(scene), gone: [], models: [] };
+		return placeFacts(keepPlace(place), place);
 	}
 
 	const ready = () => client || (hasKey(env) ? (client = liveClient(env)) : null);

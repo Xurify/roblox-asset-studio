@@ -121,7 +121,8 @@ claude mcp add --scope user asset-studio -- node /full/path/to/roblox-asset-stud
 Then ask in any project: *"Use asset-studio to make a market stall and save it in this game."* Other AI apps that support local MCP servers can run the same command.
 
 - **Go on later.** Models are kept, so "make yesterday's stall older, with moss" works in a new chat.
-- **Match your game.** Open it once in the browser app and press **Match this game's look**. That needs no key either.
+- **Match your game.** Say *"save the look of my game from game.rbxl"*. Claude runs the game's scripts in a stand-in for Roblox, takes pictures and measures its colors and materials. The browser app's **Match this game's look** works too, and needs no key either.
+- **Work in the cloud.** `npm pack` makes one small file that another repository can install, so Claude's cloud sessions there have the studio too. [roblox-game-labs](https://github.com/Xurify/roblox-game-labs/tree/main/tools/asset-studio) does this. Set `ASSET_STUDIO_HOME` to a folder in that repository to keep looks and models with it.
 - **Save as code.** A `.luau` file is a ModuleScript that builds the same parts, for games made only from code.
 - **Check who pays.** If `ANTHROPIC_API_KEY` is set where Claude Code runs, Claude Code may bill that key instead of your plan.
 

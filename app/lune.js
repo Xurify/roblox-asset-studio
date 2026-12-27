@@ -54,3 +54,14 @@ export const swapPlace = (source, kind, swap) =>
 		await runLune(["run", "lune/swap", input, job, output], 120000);
 		return fs.readFileSync(output);
 	});
+
+// A Roblox file as { scene, bin }. With seconds, its scripts first run for that long in the fake engine.
+export const readPlace = (bytes, kind, seconds = 0) =>
+	inTemp(async (dir) => {
+		const [input, output] = [path.join(dir, "file" + kind), path.join(dir, "scene.json")];
+		fs.writeFileSync(input, bytes);
+		await runLune(["run", "lune/export", input, output, ...(seconds ? ["--run", String(seconds)] : [])], seconds ? 180000 : 90000);
+		const scene = JSON.parse(fs.readFileSync(output, "utf8"));
+		const bin = output.replace(/\.json$/, ".bin");
+		return { scene, bin: scene.bin && fs.existsSync(bin) && fs.readFileSync(bin) };
+	});

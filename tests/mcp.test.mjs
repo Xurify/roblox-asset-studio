@@ -27,7 +27,7 @@ let shoot = async (_, views) => views.map((v) => ({ name: v.name || v, jpeg: Buf
 async function connect() {
 	const [a, b] = InMemoryTransport.createLinkedPair();
 	const client = new Client({ name: "test", version: "1" });
-	await Promise.all([createMcp({ pictures: (...args) => shoot(...args), env: { ASSET_STUDIO_HOME: home } }).connect(a), client.connect(b)]);
+	await Promise.all([createMcp({ pictures: (...args) => shoot(...args), colors: async () => [[200, 40, 40]], env: { ASSET_STUDIO_HOME: home } }).connect(a), client.connect(b)]);
 	return async (name, args = {}) => {
 		const r = await client.callTool({ name, arguments: args });
 		return { error: Boolean(r.isError), text: r.content.filter((c) => c.type === "text").map((c) => c.text).join("\n"), images: r.content.filter((c) => c.type === "image") };
@@ -160,6 +160,26 @@ describe("MCP server", () => {
 		assert.match((await call("open_model", { model })).text, /"id":"barrel"/);
 	});
 
+	test("a look can be made from a place file, and bad files are named", async () => {
+		const place = path.join(tmp, "town.rbxl");
+		lune("tests/make-town", place);
+		const made = await call("add_game_look", { name: "Brick Bay", file: place, seconds: 0 });
+		assert.equal(made.error, false, made.text);
+		assert.equal(made.images.length, 2);
+		assert.match(made.text, /Saved as brick-bay/);
+		assert.match(made.text, /Materials, by area: /);
+		assert.match(made.text, /#c82828/);
+		const plain = shoot;
+		shoot = async (s, views, o) => (views[0] === "overview" ? plain(s, views, o) : []);
+		assert.equal((await call("add_game_look", { name: "Brick Bay", file: place, seconds: 0 })).images.length, 3, "the two before, and the one from outside");
+		shoot = plain;
+		assert.match((await call("add_game_look", { name: "X", file: "town.rbxl" })).text, /full path/);
+		assert.match((await call("add_game_look", { name: "X", file: path.join(tmp, "no.rbxl") })).text, /There is no file/);
+		assert.match((await call("add_game_look", { name: "X", file: path.join(tmp, "a.rbxm") })).text, /must be a place/);
+		assert.match((await call("add_game_look", { name: "!!", file: place, seconds: 0 })).text, /letters or digits/);
+		openStore(home).removeLook("brick-bay");
+	});
+
 	test("a game's look is shown, measured against, and a saved model joins its set with its objects", async () => {
 		assert.match((await call("game_looks")).text, /No game looks are saved yet/);
 		openStore(home).saveLook({ name: "Toy Town", pictures: ["/9j/abcd"], seen: [{ hex: "#ff66aa", share: 1 }], measured: null });
@@ -182,7 +202,7 @@ test("over stdio it starts and answers with no API key", async () => {
 	const client = new Client({ name: "test", version: "1" });
 	await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(root, "bin", "mcp.mjs")], env: { ...env, ASSET_STUDIO_HOME: home } }));
 	const { tools } = await client.listTools();
-	assert.deepEqual(tools.map((t) => t.name).sort(), ["build", "game_looks", "kit_guide", "look", "open_model", "save_model"]);
+	assert.deepEqual(tools.map((t) => t.name).sort(), ["add_game_look", "build", "game_looks", "kit_guide", "look", "open_model", "save_model"]);
 	const made = await client.callTool({ name: "build", arguments: { name: "Plain", steps: [CRATE] } });
 	assert.match(made.content[0].text, /1 pieces/);
 	await client.close();

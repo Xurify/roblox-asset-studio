@@ -1,6 +1,6 @@
 # Roblox Asset Studio
 
-Private repository https://github.com/Xurify/roblox-asset-studio. It began as **placeview**, which runs a Roblox place's scripts in Lune with no Roblox Studio and draws the result with three.js in headless Chromium. It is growing into an app that opens Roblox files and builds good-looking models from a description. The plan for that app is `docs/briefs/asset-app.md`.
+Public repository https://github.com/Xurify/roblox-asset-studio, so never commit pictures of games that aren't public. It began as **placeview**, which runs a Roblox place's scripts in Lune with no Roblox Studio and draws the result with three.js in headless Chromium. It is growing into an app that opens Roblox files and builds good-looking models from a description. The plan for that app is `docs/briefs/asset-app.md`.
 
 ## Layout
 - `bin/studio.mjs`, `app/server.mjs`: the app's command and its local server.
