@@ -30,10 +30,13 @@ function settingsOf(name) {
 	return `${name}: ${tool.description}\nRequired: ${required.join(", ")}\n${JSON.stringify(own)}`;
 }
 
+// Every other step has its settings beside it, so a change may too. Left there, they'd be dropped without a word.
+const gathered = ({ id, at, turn, settings, ...beside }) => ({ id, at, turn, settings: { ...beside, ...settings } });
+
 export function createMcp({ pictures = takePictures, readImage = readPicture, env = process.env } = {}) {
 	const store = openStore(homeOf(env));
 	const server = new McpServer(
-		{ name: "roblox-asset-studio", version: "0.2.1" },
+		{ name: "roblox-asset-studio", version: "0.2.2" },
 		{ instructions: "Builds Roblox models out of ordinary parts. Call kit_guide first, then build, look at the pictures, fix what is wrong, and save_model." },
 	);
 	const draftOf = (id) => {
@@ -79,7 +82,7 @@ export function createMcp({ pictures = takePictures, readImage = readPicture, en
 			const { doc } = draft;
 			const before = JSON.stringify([doc, draft.look]);
 			const library = store.objects(draft.look);
-			const results = [...(name ? [{ tool: "name_model", name }] : []), ...steps].map(({ tool, ...input }) => applyTool(doc, tool, input, library));
+			const results = [...(name ? [{ tool: "name_model", name }] : []), ...steps].map(({ tool, ...input }) => applyTool(doc, tool, tool === "change" ? gathered(input) : input, library));
 			const changed = JSON.stringify([doc, draft.look]) !== before;
 			const at = id || store.newDraftId(doc.name, randomBytes(2).toString("hex"));
 			if (changed) store.saveDraft(at, { ...draft, doc, looked: false });

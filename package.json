@@ -1,6 +1,6 @@
 {
   "name": "roblox-asset-studio",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Opens Roblox files in the browser and builds good-looking models from a description.",
   "type": "module",
   "private": true,

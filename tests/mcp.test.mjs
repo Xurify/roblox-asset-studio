@@ -127,6 +127,19 @@ describe("MCP server", () => {
 		assert.match((await call("open_model", { model })).text, /"id":"crate"/);
 	});
 
+	test("a change takes its settings beside it or in settings, and its place either way", async () => {
+		const model = idIn(await call("build", { name: "Paint", steps: [{ tool: "ground", id: "ground", at: [0, 0, 0], width: 20 }] }));
+		const piece = async (step) => {
+			const r = await call("build", { model, steps: [{ tool: "change", id: "ground", ...step }] });
+			assert.equal(r.error, false, r.text);
+			return JSON.parse((await call("open_model", { model })).text.split("\n").slice(1).join("\n")).pieces[0];
+		};
+		assert.equal((await piece({ color: "#b36530", width: 12 })).settings.color, "#b36530");
+		assert.equal((await piece({ settings: { color: "#661102" } })).settings.color, "#661102");
+		const moved = await piece({ at: [3, 0, 0], turn: 90 });
+		assert.deepEqual([moved.at, moved.turn, moved.settings], [[3, 0, 0], 90, { width: 12, color: "#661102" }]);
+	});
+
 	test("a build that changes nothing keeps the look it already had", async () => {
 		const model = idIn(await call("build", { name: "Calm", steps: [CRATE] }));
 		await call("look", { model });
